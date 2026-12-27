@@ -24,3 +24,6 @@ Thumbs.db
 
 # Local package caches
 .cache/
+
+# Uploaded files in local development
+backend/.data/

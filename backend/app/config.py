@@ -1,4 +1,6 @@
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,6 +18,22 @@ class Settings(BaseSettings):
 
     access_token_minutes: int = Field(default=15, ge=1, le=60)
     session_days: int = Field(default=30, ge=1, le=90)
+
+    # Uploads are read by both the API and the worker, so both need the same storage settings.
+    storage_backend: Literal["local", "s3"] = "local"
+    storage_dir: Path = Path(".data/uploads")
+    s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None  # for S3-compatible providers other than AWS
+    s3_region: str | None = None
+    s3_access_key_id: str | None = None  # omit both keys to use the ambient AWS credentials
+    s3_secret_access_key: SecretStr | None = None
+    max_upload_mb: int = Field(default=25, ge=1, le=200)
+    temp_dir: Path | None = None  # system default when unset
+
+    redis_url: str | None = None
+    # Runs ingestion inside the upload request. For development without Redis only.
+    tasks_eager: bool = False
+    task_retry_seconds: int = Field(default=10, ge=1)
 
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
@@ -39,6 +57,20 @@ class Settings(BaseSettings):
         if (self.google_client_id is None) != (self.google_client_secret is None):
             raise ValueError("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")
         return self
+
+    @model_validator(mode="after")
+    def ingestion_is_configured(self) -> "Settings":
+        if not self.redis_url and not self.tasks_eager:
+            raise ValueError("set REDIS_URL, or TASKS_EAGER=true for development without Redis")
+        if self.storage_backend == "s3" and not self.s3_bucket:
+            raise ValueError("S3_BUCKET is required when STORAGE_BACKEND=s3")
+        if (self.s3_access_key_id is None) != (self.s3_secret_access_key is None):
+            raise ValueError("set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither")
+        return self
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
 
     @property
     def google_enabled(self) -> bool:

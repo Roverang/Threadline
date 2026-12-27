@@ -2,7 +2,17 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, MetaData, String, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -81,3 +91,45 @@ class Membership(Base):
     )
     role: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class DocumentStatus(StrEnum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "content_hash", name="uq_documents_workspace_content"),
+        Index("ix_documents_workspace_created", "workspace_id", "created_at"),
+        CheckConstraint("status IN ('queued', 'processing', 'ready', 'failed')", name="status"),
+        CheckConstraint("kind IN ('pdf', 'docx', 'md', 'txt')", name="kind"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    uploaded_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255))  # for display only, never used as a path
+    kind: Mapped[str] = mapped_column(String(8))
+    size_bytes: Mapped[int]
+    content_hash: Mapped[str] = mapped_column(String(64))  # SHA-256 of the uploaded bytes
+    status: Mapped[str] = mapped_column(String(16), default=DocumentStatus.QUEUED)
+    error: Mapped[str | None] = mapped_column(String(300))  # shown to users
+    attempts: Mapped[int] = mapped_column(default=0)
+    # The processing run that currently owns the document. Results from any other are discarded.
+    run_id: Mapped[UUID | None]
+    # PDF pages are separated by form feeds, so page numbers can be recovered later.
+    extracted_text: Mapped[str | None] = mapped_column(Text, deferred=True)
+    character_count: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    @property
+    def storage_key(self) -> str:
+        """Built only from server-generated ids, so uploads cannot influence the path."""
+        return f"{self.workspace_id}/{self.id}"
