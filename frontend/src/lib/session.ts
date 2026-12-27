@@ -47,7 +47,7 @@ function signedOut() {
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (typeof init.body === "string") headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   try {
     return await fetch(`/api/v1${path}`, { ...init, headers });
@@ -96,6 +96,10 @@ export async function restoreSession(): Promise<void> {
   } catch {
     setSession({ status: "unreachable" });
   }
+}
+
+export function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : "Something went wrong.";
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

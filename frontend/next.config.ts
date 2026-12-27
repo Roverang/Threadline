@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  experimental: {
+    // Rewritten requests are cut off at 10 MB by default, which leaves larger uploads hanging.
+    // Keep this above the backend's MAX_UPLOAD_MB (25 unless configured).
+    proxyClientMaxBodySize: "26mb",
+  },
   // The browser only ever talks to this origin, which keeps the session cookie first-party
   // even though the API is hosted elsewhere. BACKEND_URL is read at build time.
   async rewrites() {

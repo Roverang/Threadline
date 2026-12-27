@@ -1,0 +1,34 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type ReactNode } from "react";
+import { errorMessage, signOut, type User } from "@/lib/session";
+
+export function PageShell({ user, children }: { user: User; children: ReactNode }) {
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <div className="mx-auto grid w-full max-w-2xl gap-10 p-6 sm:py-12">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <Link href="/" className="font-semibold tracking-tight">
+          Threadline
+        </Link>
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="truncate text-muted">{user.email}</span>
+          <button
+            className="link"
+            onClick={() => signOut().catch((cause) => setError(errorMessage(cause)))}
+          >
+            Sign out
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="w-full text-danger">
+            {error}
+          </p>
+        )}
+      </header>
+      <main className="grid min-w-0 gap-6">{children}</main>
+    </div>
+  );
+}

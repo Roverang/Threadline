@@ -46,7 +46,7 @@
   }
 
   .button-secondary {
-    @apply border border-line bg-surface;
+    @apply border border-line bg-surface disabled:cursor-default disabled:opacity-60;
   }
 
   .input {

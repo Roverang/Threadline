@@ -1,12 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, signOut, type User } from "@/lib/session";
+import { PageShell } from "@/components/page-shell";
+import { api, errorMessage, type User } from "@/lib/session";
 
 type Workspace = { id: string; name: string; role: "owner" | "admin" | "member" };
-
-const message = (cause: unknown) =>
-  cause instanceof Error ? cause.message : "Something went wrong.";
 
 export function Workspaces({ user }: { user: User }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
@@ -14,7 +13,7 @@ export function Workspaces({ user }: { user: User }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api<Workspace[]>("/workspaces").then(setWorkspaces, (cause) => setError(message(cause)));
+    api<Workspace[]>("/workspaces").then(setWorkspaces, (cause) => setError(errorMessage(cause)));
   }, []);
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -31,28 +30,14 @@ export function Workspaces({ user }: { user: User }) {
       setWorkspaces((current) => [...(current ?? []), created]);
       form.reset();
     } catch (cause) {
-      setError(message(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-2xl gap-10 p-6 sm:py-12">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <p className="font-semibold tracking-tight">Threadline</p>
-        <div className="flex min-w-0 items-center gap-4">
-          <span className="truncate text-muted">{user.email}</span>
-          <button
-            className="link"
-            onClick={() => signOut().catch((cause) => setError(message(cause)))}
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-
-      <main className="grid gap-6">
+    <PageShell user={user}>
         <h1 className="text-2xl font-semibold tracking-tight">Workspaces</h1>
         {error && (
           <p role="alert" className="text-danger">
@@ -68,7 +53,9 @@ export function Workspaces({ user }: { user: User }) {
           <ul className="thread grid gap-4">
             {workspaces.map((workspace) => (
               <li key={workspace.id} className="flex items-baseline justify-between gap-4">
-                <span className="min-w-0 break-words font-medium">{workspace.name}</span>
+                <Link className="link min-w-0 break-words font-medium" href={`/workspaces/${workspace.id}`}>
+                  {workspace.name}
+                </Link>
                 <span className="text-sm text-muted">{workspace.role}</span>
               </li>
             ))}
@@ -83,7 +70,6 @@ export function Workspaces({ user }: { user: User }) {
             {busy ? "Creating…" : "Create workspace"}
           </button>
         </form>
-      </main>
-    </div>
+    </PageShell>
   );
 }

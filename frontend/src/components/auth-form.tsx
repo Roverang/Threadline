@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, signIn, signUp } from "@/lib/session";
+import { api, errorMessage, signIn, signUp } from "@/lib/session";
 
 const GOOGLE_ERRORS: Record<string, string> = {
   google_failed: "Google sign-in didn't complete. Try again.",
@@ -52,7 +52,7 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
       if (mode === "login") await signIn(credentials);
       else await signUp({ ...credentials, name: value("name") });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Something went wrong.");
+      setError(errorMessage(cause));
       setBusy(false);
     }
   }
