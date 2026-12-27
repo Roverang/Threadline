@@ -1,0 +1,34 @@
+# Local development. Credentials here are for a database bound to localhost only.
+name: threadline
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: threadline
+      POSTGRES_PASSWORD: threadline
+      POSTGRES_DB: threadline
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U threadline -d threadline"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: ["full"]
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://threadline:threadline@db:5432/threadline
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
