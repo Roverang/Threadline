@@ -18,17 +18,57 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    profiles: ["full", "redis"]
+    image: redis:8-alpine
+    # Persist the queue, so uploads waiting for a worker survive a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   api:
     profiles: ["full"]
     build: ./backend
+    image: threadline-backend
     env_file: ./backend/.env
-    environment:
+    environment: &backend-environment
       DATABASE_URL: postgresql://threadline:threadline@db:5432/threadline
+      REDIS_URL: redis://redis:6379/0
+      TASKS_EAGER: "false"
+      STORAGE_DIR: /data/uploads
+      TEMP_DIR: /tmp
+    volumes:
+      - uploads:/data
     ports:
       - "127.0.0.1:8000:8000"
-    depends_on:
+    depends_on: &backend-dependencies
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    profiles: ["full"]
+    build: ./backend
+    image: threadline-backend
+    command: ["celery", "-A", "app.worker", "worker", "--loglevel", "info", "--concurrency", "2"]
+    env_file: ./backend/.env
+    environment: *backend-environment
+    volumes:
+      - uploads:/data
+    depends_on:
+      <<: *backend-dependencies
+      api: # applies the migrations
+        condition: service_started
 
 volumes:
   db-data:
+  redis-data:
+  uploads:

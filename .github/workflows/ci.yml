@@ -29,6 +29,14 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U threadline"
           --health-interval 2s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_REDIS_URL: redis://localhost:6379/1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +47,9 @@ jobs:
       - run: pip install -r requirements.lock -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest
+      - run: pytest -rs
+      # The one test that needs the broker to be down is skipped above.
+      - run: env -u TEST_REDIS_URL pytest tests/test_documents.py -k unreachable_broker
 
   frontend:
     runs-on: ubuntu-latest
@@ -71,6 +81,21 @@ jobs:
           docker compose --profile full up --build --detach
       - name: Wait for the API to report ready
         run: curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/api/v1/health/ready
+      - name: Upload a document and wait for the worker
+        run: |
+          api=http://localhost:8000/api/v1
+          token=$(curl -fsS "$api/auth/register" --json '{"email":"ci@example.com","name":"CI","password":"correct horse battery"}' | jq -r .access_token)
+          auth="Authorization: Bearer $token"
+          workspace=$(curl -fsS -H "$auth" "$api/workspaces" | jq -r '.[0].id')
+          documents="$api/workspaces/$workspace/documents"
+          id=$(curl -fsS -H "$auth" --data-binary @README.md "$documents?filename=README.md" | jq -r .id)
+          for _ in $(seq 30); do
+            state=$(curl -fsS -H "$auth" "$documents/$id" | jq -r .status)
+            echo "$state"
+            case "$state" in ready) exit 0 ;; failed) exit 1 ;; esac
+            sleep 1
+          done
+          exit 1
       - name: Show logs
         if: failure()
         run: docker compose --profile full logs

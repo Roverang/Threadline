@@ -9,7 +9,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 
-RUN useradd --system --no-create-home threadline
+RUN useradd --system --no-create-home threadline && install -d -o threadline /data
 USER threadline
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
