@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#fbfbfa, #151719);
+  --surface: light-dark(#ffffff, #1d2023);
+  --foreground: light-dark(#1b1f23, #e9ebec);
+  --muted: light-dark(#5b646c, #9ba5ad);
+  --line: light-dark(#c9cfd4, #3d444a);
+  --accent: light-dark(#0b6158, #63c7b8);
+  --on-accent: light-dark(#ffffff, #0d1f1c);
+  --danger: light-dark(#a92b1d, #ff9c8c);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-foreground;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+@layer components {
+  .button,
+  .button-secondary {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md px-4 font-medium;
+  }
+
+  .button {
+    @apply bg-accent text-on-accent disabled:cursor-wait disabled:opacity-60;
+  }
+
+  .button-secondary {
+    @apply border border-line bg-surface;
+  }
+
+  .input {
+    @apply min-h-11 w-full rounded-md border border-line bg-surface px-3;
+  }
+
+  .link {
+    @apply cursor-pointer text-accent underline underline-offset-4;
+  }
+
+  /* The product's one motif: related items hang off a single thread. */
+  .thread {
+    @apply border-l-2 border-accent pl-4;
+  }
+}
