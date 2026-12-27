@@ -47,7 +47,13 @@ jobs:
       - run: pip install -r requirements.lock -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -rs
+      - run: pytest -rs --ignore tests/test_worker.py
+      - name: Worker integration tests (real Redis, none may be skipped)
+        shell: bash # for pipefail
+        run: |
+          pytest -v tests/test_worker.py | tee worker.log
+          echo "::notice title=Worker integration tests::$(tail -n 1 worker.log)"
+          ! grep -q SKIPPED worker.log
       # The one test that needs the broker to be down is skipped above.
       - run: env -u TEST_REDIS_URL pytest tests/test_documents.py -k unreachable_broker
 
