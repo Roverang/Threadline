@@ -1,0 +1,69 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+from app.models import Role
+
+
+def _printable(value: str) -> str:
+    if not value.isprintable():
+        raise ValueError("must not contain control characters")
+    return value
+
+
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(_printable),
+]
+
+
+class RegisterIn(BaseModel):
+    email: Email
+    name: Name
+    password: str = Field(min_length=12, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: Email
+    password: str = Field(max_length=128)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    name: str
+
+
+class AuthOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"  # noqa: S105
+    expires_in: int
+    user: UserOut
+
+
+class ProvidersOut(BaseModel):
+    google: bool
+
+
+class WorkspaceIn(BaseModel):
+    name: Name
+
+
+class WorkspaceOut(BaseModel):
+    id: UUID
+    name: str
+    role: Role
+    created_at: datetime
+
+
+class MemberOut(BaseModel):
+    user_id: UUID
+    name: str
+    email: str
+    role: Role
