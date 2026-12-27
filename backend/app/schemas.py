@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
-from app.models import Role
+from app.models import DocumentStatus, Role
 
 
 def _printable(value: str) -> str:
@@ -67,3 +67,23 @@ class MemberOut(BaseModel):
     name: str
     email: str
     role: Role
+
+
+class DocumentOut(BaseModel):
+    id: UUID
+    filename: str
+    kind: str
+    size_bytes: int
+    status: DocumentStatus
+    error: str | None
+    character_count: int | None
+    can_retry: bool
+    can_delete: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DocumentPage(BaseModel):
+    items: list[DocumentOut]
+    total: int
+    max_upload_bytes: int

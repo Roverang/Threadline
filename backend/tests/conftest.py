@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 
 # Settings are read from the environment on import, so this precedes the app imports.
@@ -11,9 +12,19 @@ os.environ |= {
     "DATABASE_URL": TEST_DATABASE_URL,
     "JWT_SECRET": "test-secret-that-is-at-least-32-characters",
     "PUBLIC_URL": "https://threadline.example.com",
+    "TASKS_EAGER": "true",
+    # Only test_worker.py talks to this; everything else runs tasks inline.
+    "REDIS_URL": os.environ.get("TEST_REDIS_URL", "redis://localhost:1/0"),
+    "STORAGE_BACKEND": "local",
+    "STORAGE_DIR": tempfile.mkdtemp(prefix="threadline-test-"),
+    "TASK_RETRY_SECONDS": "1",
+    "MAX_UPLOAD_MB": "1",
     "GOOGLE_CLIENT_ID": "test-client",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
 }
+
+import shutil
+from contextlib import contextmanager
 
 import pytest
 from alembic import command
@@ -25,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.db import get_engine
 from app.main import app
 from app.models import Base
+from app.worker import celery_app
 
 PASSWORD = "correct horse battery"
 
@@ -49,6 +61,7 @@ def database(alembic_config):
     command.upgrade(alembic_config, "head")
     yield
     get_engine().dispose()
+    shutil.rmtree(os.environ["STORAGE_DIR"], ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -87,3 +100,29 @@ def register():
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
     return _register
+
+
+@pytest.fixture
+def ada(client, register):
+    client.headers.update(register(client))
+    return client
+
+
+@pytest.fixture
+def workspace_id(ada):
+    return ada.get("/api/v1/workspaces").json()[0]["id"]
+
+
+@pytest.fixture
+def url(workspace_id):
+    return f"/api/v1/workspaces/{workspace_id}/documents"
+
+
+@contextmanager
+def publishing():
+    """Send tasks to the broker instead of running them inline."""
+    celery_app.conf.task_always_eager = False
+    try:
+        yield
+    finally:
+        celery_app.conf.task_always_eager = True
