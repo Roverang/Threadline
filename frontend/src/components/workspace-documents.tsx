@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Documents } from "@/components/documents";
 import { PageShell } from "@/components/page-shell";
+import { Search } from "@/components/search";
 import { SignedIn } from "@/components/session-gate";
 import { api, errorMessage } from "@/lib/session";
 
@@ -51,7 +52,12 @@ function Workspace({ id }: { id: string }) {
           Loading workspace…
         </p>
       )}
-      {name && <Documents path={`${path}/documents`} />}
+      {name && (
+        <>
+          <Search path={`${path}/search`} />
+          <Documents path={`${path}/documents`} />
+        </>
+      )}
     </>
   );
 }
