@@ -105,3 +105,41 @@ class SearchResult(BaseModel):
 
 class SearchOut(BaseModel):
     results: list[SearchResult]
+
+
+class TurnIn(BaseModel):
+    question: str = Field(max_length=500)
+    answer: str = Field(max_length=8000)
+
+
+class QuestionIn(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    # Conversations are not stored, so the client repeats the earlier turns.
+    history: list[TurnIn] = Field(default=[], max_length=10)
+
+
+class StatementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    citations: list[int]  # numbers of the answer's citations, from 1
+
+
+class CitationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    document_id: UUID
+    filename: str
+    page: int | None
+    quote: str
+    excerpt: str
+
+
+class AnswerOut(BaseModel):
+    """No statements means the documents do not contain enough to answer."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    statements: list[StatementOut]
+    citations: list[CitationOut]
+    omitted: int

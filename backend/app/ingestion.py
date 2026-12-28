@@ -15,8 +15,8 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.embeddings import EmbeddingRejected
 from app.extraction import ExtractionError, extract
+from app.gemini import ProviderRejected
 from app.indexing import Superseded, hold, index
 from app.models import Document, DocumentStatus
 from app.storage import get_storage
@@ -89,7 +89,7 @@ def _process(db: Session, document_id: UUID) -> None:
     except ExtractionError as error:
         db.rollback()
         _finish(db, claim, status=DocumentStatus.FAILED, error=str(error))
-    except EmbeddingRejected:
+    except ProviderRejected:
         db.rollback()
         logger.exception("Embedding of document %s was rejected", document_id)
         _finish(

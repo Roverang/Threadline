@@ -10,7 +10,8 @@ from sqlalchemy import func, insert, select, text, update
 
 from app import embeddings, indexing, ingestion, reindex, search
 from app.config import get_settings
-from app.embeddings import EmbeddingRejected, EmbeddingUnavailable, MockEmbedder
+from app.embeddings import MockEmbedder
+from app.gemini import ProviderRejected, ProviderUnavailable
 from app.models import Chunk, Document, DocumentStatus, Membership, User, Workspace
 from app.search import EXCERPT_LENGTH, excerpt
 from tests import files
@@ -135,7 +136,7 @@ def test_empty_workspace_does_not_contact_the_provider(ada, monkeypatch):
     assert find(ada, "anything") == []
 
 
-@pytest.mark.parametrize("failure", [EmbeddingUnavailable("quota"), EmbeddingRejected("bad key")])
+@pytest.mark.parametrize("failure", [ProviderUnavailable("quota"), ProviderRejected("bad key")])
 def test_provider_failure_during_search(ada, provider, monkeypatch, failure):
     upload(ada, "a.txt", "hello")
 
@@ -194,7 +195,7 @@ def test_embeddings_are_not_shared_between_workspaces(ada, bob, provider):
 def test_interrupted_indexing_resumes(ada, provider, db):
     """Every other request is refused, more often than the attempt limit alone would allow."""
     batches = ingestion.MAX_ATTEMPTS + 2
-    provider.failures = [None, EmbeddingUnavailable("429")] * batches
+    provider.failures = [None, ProviderUnavailable("429")] * batches
     document = upload(ada, "long.txt", paragraphs(indexing.BATCH_SIZE * batches))
     assert document["status"] == "ready"
     assert len(provider.sent) == len(set(provider.sent))  # nothing was sent twice
@@ -203,7 +204,7 @@ def test_interrupted_indexing_resumes(ada, provider, db):
 
 
 def test_provider_outage_fails_then_retry_succeeds(ada, provider):
-    provider.failures = [EmbeddingUnavailable("down")] * ingestion.MAX_ATTEMPTS
+    provider.failures = [ProviderUnavailable("down")] * ingestion.MAX_ATTEMPTS
     document = upload(ada, "a.txt", "hello")
     assert (document["status"], document["can_retry"]) == ("failed", True)
     assert find(ada, "hello") == []
@@ -214,7 +215,7 @@ def test_provider_outage_fails_then_retry_succeeds(ada, provider):
 
 
 def test_rejected_request_fails_at_once(ada, provider, db):
-    provider.failures = [EmbeddingRejected("API key not valid")]
+    provider.failures = [ProviderRejected("API key not valid")]
     document = upload(ada, "a.txt", "hello")
     assert document["status"] == "failed"
     assert "key" not in document["error"]
@@ -229,7 +230,7 @@ def test_time_limit_while_embedding_is_retried(ada, provider):
 def test_requested_delay_reaches_the_scheduler(ada, provider, db, monkeypatch):
     monkeypatch.setattr("app.routers.documents.enqueue", lambda document_id: True)
     document = upload(ada, "a.txt", "hello")
-    provider.failures = [EmbeddingUnavailable("429", retry_after=17.5)]
+    provider.failures = [ProviderUnavailable("429", retry_after=17.5)]
     with pytest.raises(ingestion.RetryLater) as caught:
         ingestion.process(db, UUID(document["id"]))
     assert caught.value.retry_after == 17.5

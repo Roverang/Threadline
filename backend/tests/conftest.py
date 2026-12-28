@@ -23,6 +23,8 @@ os.environ |= {
     "EMBEDDING_DIMENSIONS": "768",
     "CHUNK_CHARACTERS": "400",
     "CHUNK_OVERLAP": "50",
+    "GENERATION_PROVIDER": "mock",
+    "ANSWERS_PER_MINUTE": "50",
     "GOOGLE_CLIENT_ID": "test-client",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
 }

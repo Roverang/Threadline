@@ -9,7 +9,8 @@ Makes four small API requests and does not touch the database.
 import math
 
 from app.config import get_settings
-from app.embeddings import EmbeddingRejected, EmbeddingUnavailable, GeminiEmbedder
+from app.embeddings import GeminiEmbedder
+from app.gemini import ProviderRejected, ProviderUnavailable
 
 # No query shares a significant word with its answer, so word matching would not pass.
 SAMPLES = {
@@ -37,7 +38,7 @@ def main() -> None:
     try:
         documents = embedder.embed_documents(answers)
         queries = [embedder.embed_query(query) for query in SAMPLES]
-    except (EmbeddingUnavailable, EmbeddingRejected) as error:
+    except (ProviderUnavailable, ProviderRejected) as error:
         raise SystemExit(f"FAILED: {error}") from None
 
     passed = True

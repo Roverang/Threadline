@@ -5,7 +5,8 @@ import json
 import httpx
 import pytest
 
-from app.embeddings import EmbeddingRejected, EmbeddingUnavailable, GeminiEmbedder, MockEmbedder
+from app.embeddings import GeminiEmbedder, MockEmbedder
+from app.gemini import ProviderRejected, ProviderUnavailable
 
 
 def gemini(respond, model="gemini-embedding-2", dimensions=3):
@@ -56,7 +57,7 @@ def test_first_generation_model_uses_task_types():
 def test_rate_limit_carries_the_requested_delay():
     detail = {"error": {"code": 429, "details": [{"retryDelay": "17.5s"}]}}
     embedder, _ = gemini(lambda requests: httpx.Response(429, json=detail))
-    with pytest.raises(EmbeddingUnavailable) as caught:
+    with pytest.raises(ProviderUnavailable) as caught:
         embedder.embed_query("q")
     assert caught.value.retry_after == 17.5
 
@@ -68,14 +69,14 @@ def disconnect(requests):
 @pytest.mark.parametrize(
     ("respond", "expected"),
     [
-        (disconnect, EmbeddingUnavailable),
-        (lambda requests: httpx.Response(503), EmbeddingUnavailable),
-        (lambda requests: httpx.Response(200, text="<html>"), EmbeddingUnavailable),
-        (lambda requests: httpx.Response(400, text="API key not valid"), EmbeddingRejected),
-        (lambda requests: httpx.Response(200, json={"embeddings": []}), EmbeddingRejected),
+        (disconnect, ProviderUnavailable),
+        (lambda requests: httpx.Response(503), ProviderUnavailable),
+        (lambda requests: httpx.Response(200, text="<html>"), ProviderUnavailable),
+        (lambda requests: httpx.Response(400, text="API key not valid"), ProviderRejected),
+        (lambda requests: httpx.Response(200, json={"embeddings": []}), ProviderRejected),
         (
             lambda requests: httpx.Response(200, json={"embeddings": [{"values": [1]}]}),
-            EmbeddingRejected,
+            ProviderRejected,
         ),
     ],
 )

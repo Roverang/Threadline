@@ -1,13 +1,15 @@
 import hashlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, BinaryIO
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -26,6 +28,13 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/documents", tags=["documen
 # After this long without progress the task is presumed lost and may be queued again. It must
 # exceed the task time limit and the longest retry delay.
 STALE_AFTER = timedelta(minutes=15)
+
+MEDIA_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "md": "text/plain; charset=utf-8",
+    "txt": "text/plain; charset=utf-8",
+}
 
 
 @dataclass
@@ -209,6 +218,38 @@ def _get(db: Db, membership: Membership, document_id: UUID, *, lock: bool = Fals
 @router.get("/{document_id}")
 def get_document(document_id: UUID, membership: CurrentMembership, db: Db) -> DocumentOut:
     return _out(_get(db, membership, document_id), membership)
+
+
+@router.get("/{document_id}/file")
+def download_document(
+    document_id: UUID, membership: CurrentMembership, db: Db
+) -> StreamingResponse:
+    document = _get(db, membership, document_id)
+    db.commit()  # do not hold a connection during a slow download
+    try:
+        file = get_storage().open(document.storage_key)
+    except StorageError:
+        logger.exception("Could not read document %s", document_id)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The file could not be read. Try again."
+        ) from None
+
+    def content() -> Iterator[bytes]:
+        with file:
+            while block := file.read(64 * 1024):
+                yield block
+
+    return StreamingResponse(
+        content(),
+        media_type=MEDIA_TYPES[document.kind],
+        headers={
+            # Uploaded content must never be rendered as a page of this site.
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(document.filename)}",
+            "Content-Length": str(document.size_bytes),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.post("/{document_id}/retry")

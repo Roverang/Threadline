@@ -2,10 +2,11 @@ import logging
 
 from fastapi import APIRouter, HTTPException, status
 
-from app import search
+from app import limits, search
 from app.db import Db
 from app.deps import CurrentMembership
-from app.embeddings import EmbeddingRejected, EmbeddingUnavailable
+from app.gemini import ProviderRejected, ProviderUnavailable
+from app.routers.answers import enforce
 from app.schemas import SearchIn, SearchOut, SearchResult
 
 logger = logging.getLogger(__name__)
@@ -15,9 +16,10 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/search", tags=["search"])
 # POST, because queries can be sensitive and URLs end up in access logs.
 @router.post("")
 def search_documents(body: SearchIn, membership: CurrentMembership, db: Db) -> SearchOut:
+    enforce(limits.for_searches, membership.user_id)
     try:
         hits = search.search(db, membership.workspace_id, body.query, body.limit)
-    except (EmbeddingUnavailable, EmbeddingRejected):
+    except (ProviderUnavailable, ProviderRejected):
         logger.exception("Could not embed a search query")
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Search is unavailable right now. Try again soon."

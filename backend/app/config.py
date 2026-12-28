@@ -40,6 +40,19 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-2"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
     gemini_api_key: SecretStr | None = None
+    # Answers use the same provider as embeddings unless set.
+    generation_provider: Literal["gemini", "mock"] | None = None
+    generation_model: str = "gemini-3.5-flash-lite"
+    # Passages less similar to the question are ignored. Each embedder has its own default.
+    relevance_threshold: float | None = Field(default=None, ge=-1, le=1)
+    # Upper bound, estimated, for the passages and conversation sent with one question.
+    answer_context_tokens: int = Field(default=6000, ge=1000, le=100_000)
+
+    # Per user, across all workspaces
+    answers_per_minute: int = Field(default=6, ge=1)
+    answers_per_day: int = Field(default=100, ge=1)
+    searches_per_minute: int = Field(default=30, ge=1)
+
     # The upper bound keeps a chunk within the input limit of every Gemini embedding model.
     chunk_characters: int = Field(default=1500, ge=200, le=2000)
     chunk_overlap: int = Field(default=200, ge=0)
@@ -79,9 +92,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def search_is_configured(self) -> "Settings":
-        if self.embedding_provider == "gemini" and self.gemini_api_key is None:
+        providers = (self.embedding_provider, self.generation_provider)
+        if "gemini" in providers and self.gemini_api_key is None:
             raise ValueError(
-                "set GEMINI_API_KEY, or EMBEDDING_PROVIDER=mock for development without one"
+                "set GEMINI_API_KEY, or use the mock providers for development without one"
             )
         if self.chunk_overlap >= self.chunk_characters / 2:
             raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_CHARACTERS")

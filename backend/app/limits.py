@@ -1,0 +1,90 @@
+"""Per-user rate limits, to protect the metered provider from any single account."""
+
+import math
+import threading
+import time
+from functools import lru_cache
+from typing import Protocol
+from uuid import UUID
+
+import redis
+
+from app.config import get_settings
+
+
+class Limiter(Protocol):
+    def hit(self, name: str, limits: dict[int, int]) -> int:
+        """Count one use of `name` under {window in seconds: maximum uses}.
+
+        Returns 0 if allowed, otherwise the seconds to wait. Refused uses are not counted.
+        """
+        ...
+
+
+def _keys(name: str, limits: dict[int, int], now: float) -> list[str]:
+    return [f"limit:{name}:{window}:{int(now // window)}" for window in limits]
+
+
+def _wait(window: int, now: float) -> int:
+    return math.ceil(window - now % window)
+
+
+class RedisLimiter:
+    # One script, so that simultaneous requests cannot both take the last use.
+    _SCRIPT = """
+    for i, key in ipairs(KEYS) do
+        if tonumber(redis.call('GET', key) or '0') >= tonumber(ARGV[2 * i]) then return i end
+    end
+    for i, key in ipairs(KEYS) do
+        redis.call('INCR', key)
+        redis.call('EXPIRE', key, ARGV[2 * i - 1])
+    end
+    return 0
+    """
+
+    def __init__(self, url: str) -> None:
+        self._redis = redis.Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
+
+    def hit(self, name: str, limits: dict[int, int]) -> int:
+        now = time.time()
+        keys = _keys(name, limits, now)
+        arguments = [value for limit in limits.items() for value in limit]
+        exceeded = self._redis.eval(self._SCRIPT, len(keys), *keys, *arguments)
+        return _wait(list(limits)[exceeded - 1], now) if exceeded else 0
+
+
+class LocalLimiter:
+    """For development without Redis: counts within this process only."""
+
+    def __init__(self) -> None:
+        self._counts: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, name: str, limits: dict[int, int]) -> int:
+        now = time.time()
+        keys = _keys(name, limits, now)
+        with self._lock:
+            for key, (window, maximum) in zip(keys, limits.items(), strict=True):
+                if self._counts.get(key, 0) >= maximum:
+                    return _wait(window, now)
+            for key in keys:
+                self._counts[key] = self._counts.get(key, 0) + 1
+        return 0
+
+
+@lru_cache
+def get_limiter() -> Limiter:
+    settings = get_settings()
+    if settings.tasks_eager or not settings.redis_url:
+        return LocalLimiter()
+    return RedisLimiter(settings.redis_url)
+
+
+def for_answers(user_id: UUID) -> int:
+    settings = get_settings()
+    limits = {60: settings.answers_per_minute, 86400: settings.answers_per_day}
+    return get_limiter().hit(f"answers:{user_id}", limits)
+
+
+def for_searches(user_id: UUID) -> int:
+    return get_limiter().hit(f"searches:{user_id}", {60: get_settings().searches_per_minute})
