@@ -65,6 +65,9 @@ Rules:
 - "conversation" only helps you understand what the question refers to. It is not evidence.
 - If the sources do not contain the answer, set "answerable" to false and "statements" to [].
   A source on a related topic is not enough: parental leave is not annual leave.
+- Be complete. After the direct answer, add a statement for each condition, exception, deadline or
+  next step that the sources attach to it. If a source says "check X. If so, do Y", report both the
+  check and Y.
 - If they answer only part of the question, answer that part and say nothing about the rest.
 - If sources contradict each other, report each version with its own citation.
 - Write one to eight short statements that read well one after the other, in the language of the
@@ -149,9 +152,10 @@ class GeminiGenerator:
             ],
             "generationConfig": config,
         }
-        # Below the 60 seconds after which the frontend's proxy gives up.
+        # Answers normally take a second or two, so a stalled request is given up early enough to
+        # try again. The total stays below the 60 seconds after which the frontend's proxy gives up.
         response = self._client.post_with_retries(
-            f"{self._model}:generateContent", body, timeout=30, deadline=40
+            f"{self._model}:generateContent", body, timeout=12, deadline=40
         )
         return _parse(response)
 
