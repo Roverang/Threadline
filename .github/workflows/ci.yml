@@ -47,12 +47,12 @@ jobs:
       - run: pip install -r requirements.lock -e ".[dev]" pytest-github-actions-annotate-failures
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py
-      - name: Search tests (real PostgreSQL with pgvector, none may be skipped)
+      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py --ignore tests/test_answers.py --ignore tests/test_limits.py
+      - name: Search, answer and limit tests (real pgvector and Redis, none may be skipped)
         shell: bash # for pipefail
         run: |
-          pytest -v tests/test_search.py | tee search.log
-          echo "::notice title=Search tests::$(tail -n 1 search.log)"
+          pytest -v tests/test_search.py tests/test_answers.py tests/test_limits.py | tee search.log
+          echo "::notice title=Search and answer tests::$(tail -n 1 search.log)"
           ! grep -q SKIPPED search.log
       - name: Worker integration tests (real Redis, none may be skipped)
         shell: bash # for pipefail
@@ -109,6 +109,8 @@ jobs:
           done
           curl -fsS -H "$auth" "$api/workspaces/$workspace/search" --json '{"query":"knowledge platform"}' \
             | jq -e '.results[0].filename == "README.md"'
+          curl -fsS -H "$auth" "$api/workspaces/$workspace/answers" --json '{"question":"What is the knowledge platform in progress?"}' \
+            | jq -e '.citations[0].filename == "README.md"'
       - name: Show logs
         if: failure()
         run: docker compose --profile full logs
