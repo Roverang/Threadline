@@ -1,0 +1,11 @@
+.cache
+.vscode
+.venv
+node_modules
+.next
+.data
+.env
+.env.*
+**/.env
+**/.env.*
+.git
