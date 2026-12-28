@@ -87,3 +87,21 @@ class DocumentPage(BaseModel):
     items: list[DocumentOut]
     total: int
     max_upload_bytes: int
+
+
+class SearchIn(BaseModel):
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class SearchResult(BaseModel):
+    document_id: UUID
+    filename: str
+    page: int | None
+    position: int
+    excerpt: str
+    score: float  # cosine similarity; comparable only within one search
+
+
+class SearchOut(BaseModel):
+    results: list[SearchResult]

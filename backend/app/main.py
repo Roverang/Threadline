@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.config import get_settings
-from app.routers import auth, documents, health, workspaces
+from app.routers import auth, documents, health, search, workspaces
 
 get_settings()  # fail at startup, not on the first request, if configuration is missing
 
@@ -12,5 +12,5 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json",
 )
-for module in (health, auth, workspaces, documents):
+for module in (health, auth, workspaces, documents, search):
     app.include_router(module.router, prefix="/api/v1")
