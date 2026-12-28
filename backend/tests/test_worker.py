@@ -16,7 +16,8 @@ import pytest
 import redis
 from sqlalchemy import select
 
-from app.models import Document
+from app.indexing import BATCH_SIZE
+from app.models import Chunk, Document
 from app.worker import enqueue
 from tests import files
 from tests.conftest import publishing
@@ -117,3 +118,20 @@ def test_duplicate_deliveries_are_harmless(ada, url, tmp_path, broker, db):
         assert log.read_text().count("succeeded in") == 6
     status, text = db.execute(select(Document.status, Document.extracted_text)).one()
     assert (status, text) == ("ready", "hello")
+
+
+def test_indexing_resumes_after_a_killed_worker_process(ada, url, tmp_path, db):
+    text = "\n\n".join(" ".join([f"topic{n}"] * 45) for n in range(BATCH_SIZE * 2 + 4))
+    document_id = upload(ada, url, data=text.encode())["id"]
+    marker = tmp_path / "crashed"
+    env = {"CRASH_MARKER": str(marker), "CRASH_AFTER": "1"}
+    with running_worker(tmp_path, "tests.crashing_worker", **env):
+        assert wait_for(ada, url, document_id, "ready", "failed")["status"] == "ready"
+    assert marker.exists()
+    positions = db.scalars(select(Chunk.position).order_by(Chunk.position)).all()
+    assert positions == list(range(len(positions)))
+    assert len(positions) > BATCH_SIZE * 2
+
+    search = url.replace("/documents", "/search")
+    results = ada.post(search, json={"query": "topic7"}).json()["results"]
+    assert "topic7 " in results[0]["excerpt"]

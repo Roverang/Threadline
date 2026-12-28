@@ -12,6 +12,7 @@ from app.ingestion import RetryLater, process
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+MAX_DELAY = 600  # seconds; must stay below documents.STALE_AFTER
 
 celery_app = Celery("threadline", broker=settings.redis_url or "memory://")
 celery_app.conf.update(
@@ -28,16 +29,18 @@ celery_app.conf.update(
 )
 
 
-@celery_app.task(name="process_document", bind=True, max_retries=10)
+@celery_app.task(name="process_document", bind=True, max_retries=None)
 def process_document(self, document_id: str) -> None:
     delay = get_settings().task_retry_seconds
     try:
         with Session(get_engine(), expire_on_commit=False) as db:
             process(db, UUID(document_id))
     except RetryLater as error:
-        raise self.retry(countdown=delay * 2 ** (error.attempt - 1), exc=error) from error
+        countdown = max(delay * 2 ** (error.attempt - 1), error.retry_after)
+        raise self.retry(countdown=min(countdown, MAX_DELAY), exc=error) from error
     except Exception as error:  # the database itself was unavailable
-        raise self.retry(countdown=min(delay * 2**self.request.retries, 600), exc=error) from error
+        countdown = min(delay * 2 ** min(self.request.retries, 10), MAX_DELAY)
+        raise self.retry(countdown=countdown, max_retries=10, exc=error) from error
 
 
 def enqueue(document_id: UUID) -> bool:

@@ -12,7 +12,9 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.embeddings import EmbeddingRejected
 from app.extraction import ExtractionError, extract
+from app.indexing import Superseded, hold, index
 from app.models import Document, DocumentStatus
 from app.storage import get_storage
 
@@ -22,9 +24,10 @@ MAX_ATTEMPTS = 4
 
 
 class RetryLater(Exception):
-    def __init__(self, attempt: int) -> None:
+    def __init__(self, attempt: int, retry_after: float = 0) -> None:
         super().__init__(f"attempt {attempt} failed")
         self.attempt = attempt
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class Claim:
     """A snapshot, because a rollback would reload a model and pick up a newer run_id."""
 
     document_id: UUID
+    workspace_id: UUID
     run_id: UUID
     attempt: int
     kind: str
@@ -39,37 +43,77 @@ class Claim:
 
 
 def process(db: Session, document_id: UUID) -> None:
-    """Extract a document's text. Raises RetryLater if it should be attempted again."""
+    """Make a document searchable. Raises RetryLater if it should be attempted again."""
     claim = _claim(db, document_id)
     if claim is None:
         return
+    text = None
+    progressed = False
     try:
-        with get_storage().open(claim.storage_key) as file:
-            text = extract(claim.kind, file)
+        text = _read_text(db, claim)
+        for _ in index(
+            db,
+            document_id=claim.document_id,
+            workspace_id=claim.workspace_id,
+            run_id=claim.run_id,
+            kind=claim.kind,
+            text=text,
+        ):
+            progressed = True
+        _finish(db, claim, status=DocumentStatus.READY)
+    except Superseded:
+        db.rollback()
+    except ExtractionError as error:
+        db.rollback()
+        _finish(db, claim, status=DocumentStatus.FAILED, error=str(error))
+    except EmbeddingRejected:
+        db.rollback()
+        logger.exception("Embedding of document %s was rejected", document_id)
         _finish(
             db,
             claim,
-            status=DocumentStatus.READY,
-            extracted_text=text,
-            character_count=len(text),
-        )
-    except ExtractionError as error:
-        _finish(db, claim, status=DocumentStatus.FAILED, error=str(error))
-    except SoftTimeLimitExceeded:
-        db.rollback()
-        _finish(
-            db, claim, status=DocumentStatus.FAILED, error="This document took too long to read."
+            status=DocumentStatus.FAILED,
+            error="Search indexing is not set up correctly. Contact an administrator.",
         )
     except Exception as error:
         db.rollback()
+        if text is None and isinstance(error, SoftTimeLimitExceeded):
+            _finish(
+                db,
+                claim,
+                status=DocumentStatus.FAILED,
+                error="This document took too long to read.",
+            )
+            return
         logger.warning(
             "Attempt %s on document %s failed", claim.attempt, document_id, exc_info=True
         )
-        if claim.attempt >= MAX_ATTEMPTS:
+        # A long document may need many runs because of rate and time limits. Only runs that
+        # achieve nothing count towards the limit, so it still ends.
+        attempt = 0 if progressed else claim.attempt
+        if attempt >= MAX_ATTEMPTS:
             _finish(db, claim, status=DocumentStatus.FAILED, error=_GAVE_UP)
-            return
-        if _finish(db, claim, status=DocumentStatus.QUEUED):
-            raise RetryLater(claim.attempt) from error
+        elif _finish(db, claim, status=DocumentStatus.QUEUED, attempts=attempt):
+            raise RetryLater(max(attempt, 1), getattr(error, "retry_after", 0)) from error
+
+
+def _read_text(db: Session, claim: Claim) -> str:
+    """The document's text, extracted on the first run and stored for later ones."""
+    text = db.scalar(select(Document.extracted_text).where(Document.id == claim.document_id))
+    db.commit()
+    if text is not None:
+        return text
+    with get_storage().open(claim.storage_key) as file:
+        text = extract(claim.kind, file)
+    hold(db, claim.document_id, claim.run_id)
+    db.execute(
+        update(Document)
+        .where(Document.id == claim.document_id)
+        .values(extracted_text=text, character_count=len(text))
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return text
 
 
 _GAVE_UP = "Processing failed after several attempts. Try again later."
@@ -93,6 +137,7 @@ def _claim(db: Session, document_id: UUID) -> Claim | None:
     document.run_id = uuid4()
     claim = Claim(
         document_id=document.id,
+        workspace_id=document.workspace_id,
         run_id=document.run_id,
         attempt=document.attempts,
         kind=document.kind,
