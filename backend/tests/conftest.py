@@ -37,6 +37,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app import ingestion
 from app.db import get_engine
 from app.main import app
 from app.models import Base
@@ -123,6 +124,17 @@ def workspace_id(ada):
 @pytest.fixture
 def url(workspace_id):
     return f"/api/v1/workspaces/{workspace_id}/documents"
+
+
+@pytest.fixture
+def lock_lost(monkeypatch):
+    """Let runs of the same document overlap, as if their lock's connection had dropped."""
+
+    @contextmanager
+    def always(db, document_id):
+        yield True
+
+    monkeypatch.setattr(ingestion, "_exclusive", always)
 
 
 @contextmanager

@@ -116,8 +116,8 @@ def test_duplicate_deliveries_are_harmless(ada, url, tmp_path, broker, db):
         while log.read_text().count("succeeded in") < 6 and time.monotonic() < deadline:
             time.sleep(0.2)
         assert log.read_text().count("succeeded in") == 6
-    status, text = db.execute(select(Document.status, Document.extracted_text)).one()
-    assert (status, text) == ("ready", "hello")
+    row = db.execute(select(Document.status, Document.extracted_text, Document.attempts)).one()
+    assert tuple(row) == ("ready", "hello", 1)
 
 
 def test_indexing_resumes_after_a_killed_worker_process(ada, url, tmp_path, db):

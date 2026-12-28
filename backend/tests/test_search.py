@@ -235,7 +235,7 @@ def test_requested_delay_reaches_the_scheduler(ada, provider, db, monkeypatch):
     assert caught.value.retry_after == 17.5
 
 
-def test_run_superseded_while_embedding_stores_nothing(ada, provider, db, monkeypatch):
+def test_run_superseded_while_embedding_stores_nothing(ada, provider, db, lock_lost, monkeypatch):
     monkeypatch.setattr("app.routers.documents.enqueue", lambda document_id: True)
     document_id = UUID(upload(ada, "a.txt", "hello")["id"])
     real = provider.embed_documents

@@ -68,9 +68,7 @@ def index(
                     Chunk.embedding_key == embedder.key,
                     Chunk.content_hash.in_(texts),
                 )
-            )
-            .tuples()
-            .all()
+            ).all()
         )
         db.commit()  # no open transaction while waiting for the provider
         new = [content_hash for content_hash in texts if content_hash not in vectors]

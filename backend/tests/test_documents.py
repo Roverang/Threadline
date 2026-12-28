@@ -7,8 +7,10 @@ from uuid import UUID, uuid4
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
 
 from app import ingestion, storage
+from app.db import get_engine
 from app.models import Document, Membership, User
 from app.routers import documents
 from app.storage import StorageError
@@ -283,7 +285,23 @@ def test_repeated_delivery_processes_once(ada, url, db, not_run):
     assert db.scalar(select(Document.attempts)) == 1
 
 
-def test_superseded_run_cannot_overwrite_the_result(ada, url, db, not_run, monkeypatch):
+def test_duplicate_waits_while_a_run_is_active(ada, url, db, not_run, monkeypatch):
+    document_id = UUID(upload(ada, url).json()["id"])
+    real = ingestion.extract
+
+    def interrupted_by_duplicates(kind, file):
+        for _ in range(ingestion.MAX_ATTEMPTS + 1):
+            with Session(get_engine()) as other, pytest.raises(ingestion.RetryLater):
+                ingestion.process(other, document_id)
+        return real(kind, file)
+
+    monkeypatch.setattr(ingestion, "extract", interrupted_by_duplicates)
+    ingestion.process(db, document_id)
+    row = db.execute(select(Document.status, Document.attempts)).one()
+    assert tuple(row) == ("ready", 1)
+
+
+def test_superseded_run_cannot_overwrite_the_result(ada, url, db, not_run, lock_lost, monkeypatch):
     document_id = UUID(upload(ada, url).json()["id"])
     runs = []
 

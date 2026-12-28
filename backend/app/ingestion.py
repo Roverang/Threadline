@@ -1,15 +1,18 @@
 """Document processing, independent of how it is scheduled.
 
-Tasks can be delivered more than once and a worker can die at any point. Each run therefore
-claims the document with a fresh run_id, and only the latest claim may record a result.
+Tasks can be delivered more than once and a worker can die at any point. A run holds a database
+lock while it works, so duplicates wait instead of competing. Should that lock be lost, each run
+has also claimed the document with a fresh run_id, and only the latest claim may record a result.
 """
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.embeddings import EmbeddingRejected
@@ -44,6 +47,26 @@ class Claim:
 
 def process(db: Session, document_id: UUID) -> None:
     """Make a document searchable. Raises RetryLater if it should be attempted again."""
+    with _exclusive(db, document_id) as acquired:
+        if not acquired:
+            # Not dropped: if the other run dies, this delivery may be the one that finishes.
+            raise RetryLater(1)
+        _process(db, document_id)
+
+
+@contextmanager
+def _exclusive(db: Session, document_id: UUID) -> Iterator[bool]:
+    """Try to become the only run for a document.
+
+    PostgreSQL releases the lock when the connection closes, so a killed worker cannot keep it.
+    It belongs to a transaction, not a session, to be safe behind a connection pooler.
+    """
+    key = int.from_bytes(document_id.bytes[:8], signed=True)
+    with db.get_bind().connect() as connection, connection.begin():
+        yield connection.scalar(select(func.pg_try_advisory_xact_lock(key)))
+
+
+def _process(db: Session, document_id: UUID) -> None:
     claim = _claim(db, document_id)
     if claim is None:
         return
