@@ -3,6 +3,9 @@
 Threadline is an enterprise knowledge platform in progress. The goal is to let a team ask questions
 in natural language across its connected documents and get answers that cite their sources.
 
+**[Try the live demo](https://threadline-workspace.vercel.app)**, a read-only version with sample
+documents from a fictional company. No account is needed.
+
 **Current state: Phase 4.** You can create an account and workspaces, upload documents, search them
 by meaning, and ask questions. Answers cite the document, and for PDFs the page, they came from.
 
@@ -55,7 +58,8 @@ Known gaps:
   there is no way to invite members.
 - Scanned PDFs are not read (no OCR), and DOCX headers, footers and footnotes are left out.
 - A document whose task is lost stays queued until someone presses Retry, offered after 15 minutes.
-- Nothing is deployed.
+- Only the read-only demonstration is deployed. It runs on free plans: Gemini allows few requests per
+  minute, so several visitors asking at once may be told to try again.
 
 ## Stack
 
@@ -155,7 +159,7 @@ pgvector (`DATABASE_URL`), Redis (`REDIS_URL`), and these production variables: 
 Deploy from the repository root with `vercel deploy --prod`. The production build runs
 `python -m app.release`, which applies migrations and loads the sample files; if that fails, the
 previous deployment stays online. It runs there because Vercel does not let the database address be
-read anywhere else.
+read anywhere else. Check the result with `python -m scripts.check_live <url>` from `backend`.
 
 Never point the demonstration at a database that holds real accounts; `app.demo` refuses to. Full
 accounts with uploads are not ready for the public: see the known gaps above.
