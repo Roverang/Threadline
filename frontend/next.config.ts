@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
     // Rewritten requests are cut off at 10 MB by default, which leaves larger uploads hanging.
     // Keep this above the backend's MAX_UPLOAD_MB (25 unless configured).
     proxyClientMaxBodySize: "26mb",
+    // Answers can take up to about 50 seconds; the default is 30.
+    proxyTimeout: 60_000,
   },
   // The browser only ever talks to this origin, which keeps the session cookie first-party
   // even though the API is hosted elsewhere. BACKEND_URL is read at build time.

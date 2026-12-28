@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Ask } from "@/components/ask";
 import { Documents } from "@/components/documents";
 import { PageShell } from "@/components/page-shell";
 import { Search } from "@/components/search";
@@ -22,9 +23,15 @@ export function WorkspaceDocuments() {
   );
 }
 
+const MODES = [
+  { id: "ask", label: "Ask a question" },
+  { id: "search", label: "Find passages" },
+] as const;
+
 function Workspace({ id }: { id: string }) {
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("ask");
   const path = `/workspaces/${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -54,7 +61,25 @@ function Workspace({ id }: { id: string }) {
       )}
       {name && (
         <>
-          <Search path={`${path}/search`} />
+          <div className="flex gap-3" role="group" aria-label="Mode">
+            {MODES.map(({ id, label }) => (
+              <button
+                key={id}
+                className={mode === id ? "button" : "button-secondary"}
+                aria-pressed={mode === id}
+                onClick={() => setMode(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* Both stay mounted, so switching does not lose the conversation. */}
+          <div hidden={mode !== "ask"}>
+            <Ask path={path} />
+          </div>
+          <div hidden={mode !== "search"}>
+            <Search path={`${path}/search`} />
+          </div>
           <Documents path={`${path}/documents`} />
         </>
       )}

@@ -102,14 +102,23 @@ export function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : "Something went wrong.";
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function request(path: string, init?: RequestInit): Promise<Response> {
   let response = await send(path, init);
   if (response.status === 401) {
     await refreshOnce();
     if (accessToken) response = await send(path, init);
   }
   if (!response.ok) throw await toError(response);
+  return response;
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init);
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  return (await request(path)).blob();
 }
 
 async function authenticate(path: string, body: object): Promise<void> {
