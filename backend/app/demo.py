@@ -26,20 +26,21 @@ _NAMESPACE = uuid5(NAMESPACE_URL, "https://threadline.example/demo")
 USER_ID = uuid5(_NAMESPACE, "user")
 WORKSPACE_ID = uuid5(_NAMESPACE, "workspace")
 
-# Everything else is refused, so a route added later is closed until it is listed here.
+# Paths below /api/v1. Everything else is refused, so a route added later is closed until it is
+# listed here.
 ALLOWED = {
-    ("GET", "/api/v1/health/live"),
-    ("GET", "/api/v1/health/ready"),
-    ("GET", "/api/v1/auth/me"),
-    ("GET", "/api/v1/auth/providers"),
-    ("POST", "/api/v1/auth/refresh"),
-    ("GET", "/api/v1/workspaces"),
-    ("GET", "/api/v1/workspaces/{workspace_id}"),
-    ("GET", "/api/v1/workspaces/{workspace_id}/documents"),
-    ("GET", "/api/v1/workspaces/{workspace_id}/documents/{document_id}"),
-    ("GET", "/api/v1/workspaces/{workspace_id}/documents/{document_id}/file"),
-    ("POST", "/api/v1/workspaces/{workspace_id}/search"),
-    ("POST", "/api/v1/workspaces/{workspace_id}/answers"),
+    ("GET", "/health/live"),
+    ("GET", "/health/ready"),
+    ("GET", "/auth/me"),
+    ("GET", "/auth/providers"),
+    ("POST", "/auth/refresh"),
+    ("GET", "/workspaces"),
+    ("GET", "/workspaces/{workspace_id}"),
+    ("GET", "/workspaces/{workspace_id}/documents"),
+    ("GET", "/workspaces/{workspace_id}/documents/{document_id}"),
+    ("GET", "/workspaces/{workspace_id}/documents/{document_id}/file"),
+    ("POST", "/workspaces/{workspace_id}/search"),
+    ("POST", "/workspaces/{workspace_id}/answers"),
 }
 
 

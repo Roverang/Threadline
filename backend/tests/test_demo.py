@@ -1,6 +1,7 @@
 """The public demonstration: what it offers, and everything it must refuse."""
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app import demo, limits, storage
@@ -58,7 +59,7 @@ def test_every_route_not_listed_is_refused(visitor, db):
     refused = 0
     for path, operations in app.openapi()["paths"].items():
         for method in operations:
-            if (method.upper(), path) in demo.ALLOWED:
+            if (method.upper(), path.removeprefix("/api/v1")) in demo.ALLOWED:
                 continue
             url = path.replace("{workspace_id}", str(demo.WORKSPACE_ID))
             url = url.replace("{document_id}", str(db.scalar(select(Document.id))))
@@ -71,11 +72,18 @@ def test_every_route_not_listed_is_refused(visitor, db):
 
 def test_allow_list_names_real_routes(settings):
     documented = {
-        (method.upper(), path)
+        (method.upper(), path.removeprefix("/api/v1"))
         for path, operations in app.openapi()["paths"].items()
         for method in operations
     }
     assert documented >= demo.ALLOWED
+
+
+def test_guard_needs_no_database_to_decide(settings):
+    client = TestClient(app)
+    assert client.get("/api/v1/health/live").status_code == 200
+    assert client.get("/api/v1/workspaces").status_code == 401  # let through to authentication
+    assert client.post("/api/v1/auth/register", json={}).status_code == 403
 
 
 def test_other_workspaces_are_out_of_reach(visitor):
