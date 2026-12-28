@@ -2,16 +2,19 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     MetaData,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -104,6 +107,8 @@ class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
         UniqueConstraint("workspace_id", "content_hash", name="uq_documents_workspace_content"),
+        # Lets chunks reference both columns, so a chunk cannot name the wrong workspace.
+        UniqueConstraint("id", "workspace_id", name="uq_documents_id_workspace"),
         Index("ix_documents_workspace_created", "workspace_id", "created_at"),
         CheckConstraint("status IN ('queued', 'processing', 'ready', 'failed')", name="status"),
         CheckConstraint("kind IN ('pdf', 'docx', 'md', 'txt')", name="kind"),
@@ -133,3 +138,39 @@ class Document(Base):
     def storage_key(self) -> str:
         """Built only from server-generated ids, so uploads cannot influence the path."""
         return f"{self.workspace_id}/{self.id}"
+
+
+class Chunk(Base):
+    """A searchable passage of a document. Search ignores it until the document is ready."""
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "workspace_id"],
+            ["documents.id", "documents.workspace_id"],
+            ondelete="CASCADE",
+            name="fk_chunks_document",
+        ),
+        UniqueConstraint("document_id", "position", name="uq_chunks_document_position"),
+        # Finds the embedding of identical text, and serves exact search in small workspaces.
+        Index("ix_chunks_reuse", "workspace_id", "embedding_key", "content_hash"),
+        # Approximate index for the default dimensions; app.reindex adds one for any other.
+        Index(
+            "ix_chunks_embedding_768",
+            text("(embedding::halfvec(768)) halfvec_cosine_ops"),
+            postgresql_using="hnsw",
+            postgresql_where=text("vector_dims(embedding) = 768"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    document_id: Mapped[UUID]
+    workspace_id: Mapped[UUID]
+    position: Mapped[int]  # order within the document, from 0
+    page: Mapped[int | None]  # from 1; PDFs only
+    start: Mapped[int]  # character offset into the document's extracted_text
+    text: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))  # SHA-256 of text
+    embedding_key: Mapped[str] = mapped_column(String(200))  # see Embedder.key
+    # No fixed length, so the dimensions stay configurable.
+    embedding: Mapped[list[float]] = mapped_column(HALFVEC(), deferred=True)

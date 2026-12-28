@@ -19,6 +19,10 @@ os.environ |= {
     "STORAGE_DIR": tempfile.mkdtemp(prefix="threadline-test-"),
     "TASK_RETRY_SECONDS": "1",
     "MAX_UPLOAD_MB": "1",
+    "EMBEDDING_PROVIDER": "mock",
+    "EMBEDDING_DIMENSIONS": "768",
+    "CHUNK_CHARACTERS": "400",
+    "CHUNK_OVERLAP": "50",
     "GOOGLE_CLIENT_ID": "test-client",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
 }
@@ -46,8 +50,9 @@ def alembic_config() -> Config:
     return Config(Path(__file__).parents[1] / "alembic.ini")
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def database(alembic_config):
+    """Needs PostgreSQL with pgvector. Tests that do not use this fixture run without either."""
     url = get_engine().url
     admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
@@ -65,8 +70,10 @@ def database(alembic_config):
 
 
 @pytest.fixture(autouse=True)
-def clean_tables(database):
+def clean_tables(request):
     yield
+    if "database" not in request.fixturenames:
+        return
     # DELETE is much faster than TRUNCATE for a handful of rows.
     with get_engine().begin() as connection:
         for table in reversed(Base.metadata.sorted_tables):
@@ -74,13 +81,13 @@ def clean_tables(database):
 
 
 @pytest.fixture
-def db():
+def db(database):
     with Session(get_engine()) as session:
         yield session
 
 
 @pytest.fixture
-def make_client():
+def make_client(database):
     """Each client has its own cookie jar, like a separate browser."""
     return lambda: TestClient(app, base_url="https://threadline.example.com")
 

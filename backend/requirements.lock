@@ -85,6 +85,8 @@ opentelemetry-api==1.46.2
     # via fastapi
 packaging==26.3
     # via kombu
+pgvector==0.5.1
+    # via threadline-backend (pyproject.toml)
 prompt-toolkit==3.0.53
     # via click-repl
 psycopg==3.3.11

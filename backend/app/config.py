@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     tasks_eager: bool = False
     task_retry_seconds: int = Field(default=10, ge=1)
 
+    # Changing the provider, model or dimensions requires re-indexing: python -m app.reindex
+    embedding_provider: Literal["gemini", "mock"] = "gemini"
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dimensions: int = Field(default=768, ge=128, le=3072)
+    gemini_api_key: SecretStr | None = None
+    # The upper bound keeps a chunk within the input limit of every Gemini embedding model.
+    chunk_characters: int = Field(default=1500, ge=200, le=2000)
+    chunk_overlap: int = Field(default=200, ge=0)
+
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
 
@@ -66,6 +75,16 @@ class Settings(BaseSettings):
             raise ValueError("S3_BUCKET is required when STORAGE_BACKEND=s3")
         if (self.s3_access_key_id is None) != (self.s3_secret_access_key is None):
             raise ValueError("set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither")
+        return self
+
+    @model_validator(mode="after")
+    def search_is_configured(self) -> "Settings":
+        if self.embedding_provider == "gemini" and self.gemini_api_key is None:
+            raise ValueError(
+                "set GEMINI_API_KEY, or EMBEDDING_PROVIDER=mock for development without one"
+            )
+        if self.chunk_overlap >= self.chunk_characters / 2:
+            raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_CHARACTERS")
         return self
 
     @property
