@@ -152,14 +152,10 @@ pgvector (`DATABASE_URL`), Redis (`REDIS_URL`), and these production variables: 
 `TASKS_EAGER=false`, `EMBEDDING_PROVIDER=gemini`, `GEMINI_API_KEY`, `JWT_SECRET`, `PUBLIC_URL`, and
 `CLIENT_IP_HEADER=x-vercel-forwarded-for`.
 
-With the same variables set locally, prepare the database, then deploy from the repository root:
-
-```powershell
-cd backend
-.venv\Scripts\alembic upgrade head
-.venv\Scripts\python -m app.demo    # repeat after changing the sample files
-cd ..; vercel deploy --prod
-```
+Deploy from the repository root with `vercel deploy --prod`. The production build runs
+`python -m app.release`, which applies migrations and loads the sample files; if that fails, the
+previous deployment stays online. It runs there because Vercel does not let the database address be
+read anywhere else.
 
 Never point the demonstration at a database that holds real accounts; `app.demo` refuses to. Full
 accounts with uploads are not ready for the public: see the known gaps above.
