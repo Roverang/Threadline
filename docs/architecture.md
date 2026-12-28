@@ -14,6 +14,8 @@ flowchart LR
   R --> W[Celery worker]
   W --> P
   W --> F
+  W --> G[Gemini API]
+  A --> G
   W -.-> S[Drive, Slack, Notion]
 ```
 
@@ -62,9 +64,11 @@ stateDiagram-v2
 ```
 
 **Tasks may run more than once.** They are acknowledged after the work, so a killed worker's task is
-delivered again. Each run claims the document under a row lock and stamps it with a new `run_id`; a
-result is saved only if that `run_id` is still current, so an outdated or duplicate run cannot
-overwrite a newer one, and a deleted document stays deleted. Attempts are counted when claiming, so
+delivered again. A run holds a PostgreSQL advisory lock for its document, so a duplicate waits
+without using up an attempt, and the lock vanishes with the connection if the worker dies. As a
+second safeguard each run stamps the document with a new `run_id`, and results are saved only while
+that `run_id` is current: an outdated run cannot overwrite a newer one, and a deleted document stays
+deleted. Attempts are counted when claiming, so
 a file that crashes its worker is given up on after four tries.
 
 **Duplicates are decided by content.** A unique constraint on workspace and SHA-256 hash settles
@@ -72,6 +76,27 @@ simultaneous uploads. The same file may exist in different workspaces, and neith
 
 **Deletion removes the file first.** If storage fails, the document stays listed and deletion can be
 repeated, rather than leaving an unseen copy behind.
+
+**Passages end at natural boundaries.** Text is cut into passages of up to 1,500 characters that
+overlap by up to 200, preferably between paragraphs, then lines, sentences and words. No passage
+crosses a PDF page, so each has one page number, and Markdown passages restart at headings. Starting
+afresh there also keeps later passages identical when an earlier section is edited.
+
+**Only new text is embedded.** Each passage stores the SHA-256 of its text. Before calling Gemini,
+indexing copies the vector of any identical passage in the same workspace, never from another one.
+Passages are saved in batches of 16, so an interrupted run resumes where it stopped. Runs that make
+progress do not count towards the attempt limit, because a long document may hit the rate limit many
+times. When Gemini says how long to wait, the retry waits that long.
+
+**Vectors are only compared within one model.** Every passage records its provider, model and
+dimensions, and search filters on them. The column has no fixed length, so dimensions are
+configurable. `app.reindex` embeds documents again after a change and adds the matching index.
+
+**Search filters by workspace inside the query.** PostgreSQL chooses between an exact scan of the
+workspace's passages and an approximate HNSW index over all passages. The index knows nothing of
+workspaces, so pgvector's iterative scan keeps reading until enough passages pass the filter. Only
+documents in the `ready` state are searched. Queries are sent as POST bodies, since URLs end up in
+logs.
 
 ## Data model
 
@@ -83,11 +108,10 @@ repeated, rather than leaving an unseen copy behind.
 | `workspaces` | Tenant |
 | `memberships` | User's role in a workspace: `owner`, `admin` or `member` |
 | `documents` | Upload metadata, content hash, processing state and extracted text |
+| `chunks` | Passage text, page and offset, content hash, embedding and the model that made it |
 
 ## Planned
 
-- **P03 Search.** Processing gains chunking and embedding steps. `chunks` hold text, position and a pgvector embedding. A content hash per chunk
-  avoids embedding unchanged text again. The embedding provider is not chosen yet.
 - **P04 Answers.** Retrieved chunks are passed to a language model, and citations are checked
   against the chunks that were actually supplied.
 - **P05 Permissions.** Document access is filtered inside the search query, never after it, so

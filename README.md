@@ -3,9 +3,8 @@
 Threadline is an enterprise knowledge platform in progress. The goal is to let a team ask questions
 in natural language across its connected documents and get answers that cite their sources.
 
-**Current state: Phase 2.** You can create an account and workspaces, upload documents, and follow
-their processing. The extracted text is stored but cannot be searched yet: search and answers do
-not exist.
+**Current state: Phase 3.** You can create an account and workspaces, upload documents, and search
+them by meaning. Search returns passages from your documents; written answers do not exist yet.
 
 ## Status
 
@@ -13,7 +12,7 @@ not exist.
 | --- | --- | --- |
 | P01 | Scaffolding, database, authentication, workspaces | Done |
 | P02 | Document ingestion and background processing | Done |
-| P03 | Embeddings, vector indexing, semantic search | Not started |
+| P03 | Embeddings, vector indexing, semantic search | Done; not yet run with a real Gemini key |
 | P04 | RAG answers with source citations | Not started |
 | P05 | Authorization and tenant isolation | Not started |
 | P06 | Google Drive, Slack and Notion connectors | Not started |
@@ -31,11 +30,19 @@ What works:
   Identical files are rejected within a workspace.
 - Text extraction in a Celery worker, with automatic retries, recovery from killed workers, and a
   manual retry for failed documents
+- Semantic search within a workspace: overlapping passages, Gemini embeddings, and cosine similarity
+  in pgvector. Results show the document, the page for PDFs, and an excerpt. Text the workspace has
+  already embedded is not sent again.
 - File storage on local disk or in an S3-compatible bucket. The S3 code is tested against
   botocore's stub, not yet against a real bucket.
 
 Known gaps:
 
+- The Gemini client is tested against a stub. It has not embedded anything with a real key yet, so
+  search quality is unmeasured. `python -m scripts.check_gemini` is the check to run.
+- Search always returns the closest passages, even when none is relevant, and it has no keyword
+  matching for exact terms such as part numbers.
+- Searches call a metered API without a per-user limit.
 - No email verification, password reset or login rate limiting. Do not expose this publicly yet.
 - Every member sees every document in a workspace. Roles only decide who may delete documents, and
   there is no way to invite members.
@@ -45,8 +52,8 @@ Known gaps:
 
 ## Stack
 
-Next.js 16 and TypeScript, FastAPI on Python 3.12, PostgreSQL 17, and Celery with Redis.
-pgvector is planned; the development database image already includes it.
+Next.js 16 and TypeScript, FastAPI on Python 3.12, PostgreSQL 17 with pgvector, Celery with
+Redis, and the Gemini API for embeddings.
 
 See [docs/architecture.md](docs/architecture.md) for the design and the reasons behind it.
 
@@ -54,7 +61,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasons 
 
 You need Python 3.12+, Node.js 22.13+ and Docker. Commands are for PowerShell.
 
-**Database** (port 5433, so it does not clash with a local PostgreSQL):
+**Database**, which must have the pgvector extension (port 5433, so it does not clash with a local PostgreSQL):
 
 ```powershell
 docker compose up -d db
@@ -70,6 +77,19 @@ Copy-Item .env.example .env    # then set JWT_SECRET; the file says how
 .venv\Scripts\alembic upgrade head
 .venv\Scripts\uvicorn app.main:app --reload
 ```
+
+**Embeddings.** `.env.example` sets `EMBEDDING_PROVIDER=mock`, which needs no key but only matches
+shared words. For real semantic search, create a key at https://aistudio.google.com/apikey, then set
+`EMBEDDING_PROVIDER=gemini` and `GEMINI_API_KEY` and check it with harmless sample text:
+
+```powershell
+cd backend
+.venv\Scripts\python -m scripts.check_gemini
+.venv\Scripts\python -m app.reindex    # embeds existing documents with the new provider
+```
+
+Gemini receives the text of every document and search. On its free tier Google may use that text to
+improve its products, so keep confidential documents out of it.
 
 **Background processing.** By default `.env.example` sets `TASKS_EAGER=true`, which processes each
 file inside the upload request, so neither Redis nor a worker is needed. To use the real queue, set
@@ -96,7 +116,10 @@ To run the API, Redis and a Linux worker in Docker instead, create `backend/.env
 
 ## Test
 
-The backend tests drop and recreate a database named `threadline_test` on the same server.
+The backend tests drop and recreate a database named `threadline_test` on the same server, which
+needs pgvector. They use the mock embeddings and never contact Gemini. Without a database, these
+still run: `pytest tests/test_chunking.py tests/test_embeddings.py tests/test_extraction.py
+tests/test_storage.py`.
 
 ```powershell
 cd backend;  .venv\Scripts\python -m pytest;  .venv\Scripts\ruff check .
@@ -110,6 +133,10 @@ After changing dependencies in `pyproject.toml`, regenerate the lock file with
 `uv pip compile pyproject.toml --universal --python-version 3.12 -o requirements.lock`.
 
 ## Configuration
+
+When upgrading an existing `backend/.env`, add `EMBEDDING_PROVIDER` (and `GEMINI_API_KEY` for
+Gemini), or the API will not start. After changing the embedding provider, model or dimensions, run
+`python -m app.reindex`; until then documents embedded with the old settings are not found.
 
 Every variable is documented in [backend/.env.example](backend/.env.example) and
 [frontend/.env.example](frontend/.env.example). Local `.env` files are ignored by Git.
