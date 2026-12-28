@@ -3,8 +3,8 @@
 Threadline is an enterprise knowledge platform in progress. The goal is to let a team ask questions
 in natural language across its connected documents and get answers that cite their sources.
 
-**Current state: Phase 3.** You can create an account and workspaces, upload documents, and search
-them by meaning. Search returns passages from your documents; written answers do not exist yet.
+**Current state: Phase 4.** You can create an account and workspaces, upload documents, search them
+by meaning, and ask questions. Answers cite the document, and for PDFs the page, they came from.
 
 ## Status
 
@@ -12,8 +12,8 @@ them by meaning. Search returns passages from your documents; written answers do
 | --- | --- | --- |
 | P01 | Scaffolding, database, authentication, workspaces | Done |
 | P02 | Document ingestion and background processing | Done |
-| P03 | Embeddings, vector indexing, semantic search | Done; not yet run with a real Gemini key |
-| P04 | RAG answers with source citations | Not started |
+| P03 | Embeddings, vector indexing, semantic search | Done |
+| P04 | RAG answers with source citations | Done |
 | P05 | Authorization and tenant isolation | Not started |
 | P06 | Google Drive, Slack and Notion connectors | Not started |
 | P07 | Testing, reliability, performance | Not started |
@@ -33,16 +33,23 @@ What works:
 - Semantic search within a workspace: overlapping passages, Gemini embeddings, and cosine similarity
   in pgvector. Results show the document, the page for PDFs, and an excerpt. Text the workspace has
   already embedded is not sent again.
+- Answers written by Gemini from the workspace's documents only. Each statement must quote a source,
+  and any whose quote is not really there is dropped. If nothing relevant is found, it says so.
+- Follow-up questions, and citations that open the original document at the cited page
+- Limits on questions and searches per user, counted in Redis
 - File storage on local disk or in an S3-compatible bucket. The S3 code is tested against
   botocore's stub, not yet against a real bucket.
 
 Known gaps:
 
-- The Gemini client is tested against a stub. It has not embedded anything with a real key yet, so
-  search quality is unmeasured. `python -m scripts.check_gemini` is the check to run.
+- Automated tests use stand-ins for Gemini. The real models were checked by hand with small samples
+  (`scripts/check_gemini.py` and `scripts/check_answers.py`), which is not a measure of quality on
+  large collections. Run both after changing a model.
+- A citation proves that the quoted text is in the document, not that the statement follows from it.
+  Prompt injection is contained, not ruled out: a hostile document could still mislead an answer.
+- Conversations are not stored; they end when the page is closed.
 - Search always returns the closest passages, even when none is relevant, and it has no keyword
   matching for exact terms such as part numbers.
-- Searches call a metered API without a per-user limit.
 - No email verification, password reset or login rate limiting. Do not expose this publicly yet.
 - Every member sees every document in a workspace. Roles only decide who may delete documents, and
   there is no way to invite members.
@@ -53,7 +60,7 @@ Known gaps:
 ## Stack
 
 Next.js 16 and TypeScript, FastAPI on Python 3.12, PostgreSQL 17 with pgvector, Celery with
-Redis, and the Gemini API for embeddings.
+Redis, and the Gemini API for embeddings and answers.
 
 See [docs/architecture.md](docs/architecture.md) for the design and the reasons behind it.
 
@@ -85,10 +92,11 @@ shared words. For real semantic search, create a key at https://aistudio.google.
 ```powershell
 cd backend
 .venv\Scripts\python -m scripts.check_gemini
+.venv\Scripts\python -m scripts.check_answers
 .venv\Scripts\python -m app.reindex    # embeds existing documents with the new provider
 ```
 
-Gemini receives the text of every document and search. On its free tier Google may use that text to
+Gemini receives the text of every document, search and question. On its free tier Google may use that text to
 improve its products, so keep confidential documents out of it.
 
 **Background processing.** By default `.env.example` sets `TASKS_EAGER=true`, which processes each
@@ -119,7 +127,7 @@ To run the API, Redis and a Linux worker in Docker instead, create `backend/.env
 The backend tests drop and recreate a database named `threadline_test` on the same server, which
 needs pgvector. They use the mock embeddings and never contact Gemini. Without a database, these
 still run: `pytest tests/test_chunking.py tests/test_embeddings.py tests/test_extraction.py
-tests/test_storage.py`.
+tests/test_gemini.py tests/test_limits.py tests/test_storage.py tests/test_verification.py`.
 
 ```powershell
 cd backend;  .venv\Scripts\python -m pytest;  .venv\Scripts\ruff check .

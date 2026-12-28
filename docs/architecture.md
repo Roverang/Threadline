@@ -98,6 +98,33 @@ workspaces, so pgvector's iterative scan keeps reading until enough passages pas
 documents in the `ready` state are searched. Queries are sent as POST bodies, since URLs end up in
 logs.
 
+**Answers are drafted by a model and checked by code.** `answers.py` runs these steps:
+
+1. Search with the question, and for a follow-up also with the question before it.
+2. Drop passages below a similarity threshold. If none is left, reply that the evidence is
+   insufficient without calling the model. The threshold is lenient, because similarity alone cannot
+   tell "parental leave" from "annual leave"; the model makes that call.
+3. Fit the best passages and the latest turns into a token budget, estimated from byte length.
+4. Ask for JSON: statements, each with source numbers and verbatim quotes.
+5. Look up every quote in the passage it names, ignoring case, spacing and punctuation. Citations
+   that fail are removed, statements left without one are dropped, and the user is told.
+
+File names, pages and quotes shown to users come from the database, not from the model.
+
+**Documents are untrusted input to the model.** Passages travel as JSON string values in the user
+message, so they cannot close their field and pose as instructions; the rules are in the system
+instruction. The defences that do not depend on the model's obedience matter more: it is given no
+tools, sees only passages the asker may read, and its output is checked as above and rendered as
+plain text. Conversation history comes from the browser and is treated as context, never as evidence.
+
+**Original files are served as attachments.** The download route sends `nosniff` and a fixed media
+type, never HTML. Browser tabs cannot send an access token, so the frontend fetches the file and
+opens it from memory, with `#page=N` for PDFs.
+
+**Limits fail closed.** Questions and searches are counted per user in fixed Redis windows by one Lua
+script. If Redis cannot be reached the request is refused, because the provider is metered. Waiting
+users get up to three attempts within 40 seconds; the Next.js proxy allows 60.
+
 ## Data model
 
 | Table | Purpose |
@@ -112,8 +139,6 @@ logs.
 
 ## Planned
 
-- **P04 Answers.** Retrieved chunks are passed to a language model, and citations are checked
-  against the chunks that were actually supplied.
 - **P05 Permissions.** Document access is filtered inside the search query, never after it, so
   hidden documents cannot affect results. PostgreSQL row-level security is under consideration as
   a second layer. Member invitations and role enforcement land here.
