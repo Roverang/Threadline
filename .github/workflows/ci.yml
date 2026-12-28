@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase-*"]
   pull_request:
 
 permissions:
@@ -44,10 +44,16 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.lock
-      - run: pip install -r requirements.lock -e ".[dev]"
+      - run: pip install -r requirements.lock -e ".[dev]" pytest-github-actions-annotate-failures
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -rs --ignore tests/test_worker.py
+      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py
+      - name: Search tests (real PostgreSQL with pgvector, none may be skipped)
+        shell: bash # for pipefail
+        run: |
+          pytest -v tests/test_search.py | tee search.log
+          echo "::notice title=Search tests::$(tail -n 1 search.log)"
+          ! grep -q SKIPPED search.log
       - name: Worker integration tests (real Redis, none may be skipped)
         shell: bash # for pipefail
         run: |
@@ -87,7 +93,7 @@ jobs:
           docker compose --profile full up --build --detach
       - name: Wait for the API to report ready
         run: curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/api/v1/health/ready
-      - name: Upload a document and wait for the worker
+      - name: Upload a document, wait for the worker and find it by search
         run: |
           api=http://localhost:8000/api/v1
           token=$(curl -fsS "$api/auth/register" --json '{"email":"ci@example.com","name":"CI","password":"correct horse battery"}' | jq -r .access_token)
@@ -98,10 +104,11 @@ jobs:
           for _ in $(seq 30); do
             state=$(curl -fsS -H "$auth" "$documents/$id" | jq -r .status)
             echo "$state"
-            case "$state" in ready) exit 0 ;; failed) exit 1 ;; esac
+            case "$state" in ready) break ;; failed) exit 1 ;; esac
             sleep 1
           done
-          exit 1
+          curl -fsS -H "$auth" "$api/workspaces/$workspace/search" --json '{"query":"knowledge platform"}' \
+            | jq -e '.results[0].filename == "README.md"'
       - name: Show logs
         if: failure()
         run: docker compose --profile full logs
