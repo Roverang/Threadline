@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { errorMessage, signOut, type User } from "@/lib/session";
+import { errorMessage, signOut, useDemo, type User } from "@/lib/session";
 
 export function PageShell({ user, children }: { user: User; children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
+  const demo = useDemo();
 
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-10 p-6 sm:py-12">
@@ -13,15 +14,23 @@ export function PageShell({ user, children }: { user: User; children: ReactNode 
         <Link href="/" className="font-semibold tracking-tight">
           Threadline
         </Link>
-        <div className="flex min-w-0 items-center gap-4">
-          <span className="truncate text-muted">{user.email}</span>
-          <button
-            className="link"
-            onClick={() => signOut().catch((cause) => setError(errorMessage(cause)))}
-          >
-            Sign out
-          </button>
-        </div>
+        {demo ? (
+          <p className="w-full rounded-md border border-line bg-surface p-3 text-sm">
+            <strong>Public demo.</strong> The documents describe a fictional company, and nothing can
+            be uploaded or changed. Questions are sent to Google’s Gemini API, so don’t enter anything
+            private.
+          </p>
+        ) : (
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="truncate text-muted">{user.email}</span>
+            <button
+              className="link"
+              onClick={() => signOut().catch((cause) => setError(errorMessage(cause)))}
+            >
+              Sign out
+            </button>
+          </div>
+        )}
         {error && (
           <p role="alert" className="w-full text-danger">
             {error}

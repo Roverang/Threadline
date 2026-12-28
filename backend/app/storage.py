@@ -112,6 +112,10 @@ class _s3_errors:  # noqa: N801
 @lru_cache
 def get_storage() -> Storage:
     settings = get_settings()
+    if settings.demo_mode:
+        from app.demo import DemoStorage
+
+        return DemoStorage()
     if settings.storage_backend == "local":
         return LocalStorage(settings.storage_dir)
 

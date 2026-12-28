@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     answers_per_day: int = Field(default=100, ge=1)
     searches_per_minute: int = Field(default=30, ge=1)
 
+    # Read-only public demonstration with sample documents: see app.demo. The limits above then
+    # apply per network address, and these to all visitors together.
+    demo_mode: bool = False
+    demo_answers_per_day: int = Field(default=300, ge=1)
+    demo_searches_per_day: int = Field(default=1000, ge=1)
+    demo_requests_per_minute: int = Field(default=120, ge=1)  # per address, of any kind
+    # Header in which the hosting platform states the visitor's address. Set it only if the
+    # platform overwrites what visitors send, or they can evade limits by inventing addresses.
+    client_ip_header: str | None = None
+
     # The upper bound keeps a chunk within the input limit of every Gemini embedding model.
     chunk_characters: int = Field(default=1500, ge=200, le=2000)
     chunk_overlap: int = Field(default=200, ge=0)
@@ -84,6 +94,8 @@ class Settings(BaseSettings):
     def ingestion_is_configured(self) -> "Settings":
         if not self.redis_url and not self.tasks_eager:
             raise ValueError("set REDIS_URL, or TASKS_EAGER=true for development without Redis")
+        if self.demo_mode and self.tasks_eager:
+            raise ValueError("DEMO_MODE needs REDIS_URL and TASKS_EAGER=false to count its limits")
         if self.storage_backend == "s3" and not self.s3_bucket:
             raise ValueError("S3_BUCKET is required when STORAGE_BACKEND=s3")
         if (self.s3_access_key_id is None) != (self.s3_secret_access_key is None):

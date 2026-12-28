@@ -2,7 +2,7 @@
 
 import { Fragment, useId, useState, type FormEvent } from "react";
 import { openDocument } from "@/lib/open-document";
-import { api, errorMessage } from "@/lib/session";
+import { api, errorMessage, useDemo } from "@/lib/session";
 
 type Citation = {
   document_id: string;
@@ -21,12 +21,18 @@ type Answer = {
 type Turn = { id: number; question: string; answer?: Answer; error?: string };
 
 const HISTORY = 5;
+const EXAMPLES = [
+  "How many vacation days do employees get, and do they carry over?",
+  "What should I do first if checkout is down?",
+  "What is the parental leave policy?",
+];
 const answerText = (answer: Answer) => answer.statements.map(({ text }) => text).join(" ");
 
 export function Ask({ path }: { path: string }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const demo = useDemo();
 
   async function ask(question: string, earlier: Turn[]) {
     const id = (earlier.at(-1)?.id ?? 0) + 1;
@@ -89,6 +95,18 @@ export function Ask({ path }: { path: string }) {
             </li>
           ))}
         </ol>
+      )}
+
+      {demo && turns.length === 0 && (
+        <ul className="grid gap-2" aria-label="Example questions">
+          {EXAMPLES.map((example) => (
+            <li key={example}>
+              <button className="link text-left" onClick={() => void ask(example, [])}>
+                {example}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3">

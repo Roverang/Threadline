@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { UploadArea } from "@/components/upload-area";
-import { api, errorMessage } from "@/lib/session";
+import { api, errorMessage, useDemo } from "@/lib/session";
 
 type Document = {
   id: string;
@@ -27,6 +27,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function Documents({ path }: { path: string }) {
+  const demo = useDemo();
   const [page, setPage] = useState(0);
   const [version, setVersion] = useState(0);
   const [data, setData] = useState<DocumentPage | null>(null);
@@ -85,14 +86,16 @@ export function Documents({ path }: { path: string }) {
 
   return (
     <>
-      <UploadArea
-        path={path}
-        maxBytes={data?.max_upload_bytes ?? null}
-        onUploaded={() => {
-          setPage(0);
-          reload();
-        }}
-      />
+      {!demo && (
+        <UploadArea
+          path={path}
+          maxBytes={data?.max_upload_bytes ?? null}
+          onUploaded={() => {
+            setPage(0);
+            reload();
+          }}
+        />
+      )}
 
       <section className="grid gap-4" aria-labelledby="documents-heading">
         <h2 id="documents-heading" className="text-lg font-semibold">

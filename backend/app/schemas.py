@@ -45,6 +45,7 @@ class AuthOut(BaseModel):
     token_type: str = "bearer"  # noqa: S105
     expires_in: int
     user: UserOut
+    demo: bool
 
 
 class ProvidersOut(BaseModel):

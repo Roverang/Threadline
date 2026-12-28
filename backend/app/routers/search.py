@@ -4,9 +4,8 @@ from fastapi import APIRouter, HTTPException, status
 
 from app import limits, search
 from app.db import Db
-from app.deps import CurrentMembership
+from app.deps import CurrentMembership, LimitSubject, enforce
 from app.gemini import ProviderRejected, ProviderUnavailable
-from app.routers.answers import enforce
 from app.schemas import SearchIn, SearchOut, SearchResult
 
 logger = logging.getLogger(__name__)
@@ -15,8 +14,10 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/search", tags=["search"])
 
 # POST, because queries can be sensitive and URLs end up in access logs.
 @router.post("")
-def search_documents(body: SearchIn, membership: CurrentMembership, db: Db) -> SearchOut:
-    enforce(limits.for_searches, membership.user_id)
+def search_documents(
+    body: SearchIn, membership: CurrentMembership, subject: LimitSubject, db: Db
+) -> SearchOut:
+    enforce(limits.for_searches, subject)
     try:
         hits = search.search(db, membership.workspace_id, body.query, body.limit)
     except (ProviderUnavailable, ProviderRejected):

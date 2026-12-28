@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app import google, sessions
+from app import demo, google, sessions
 from app.accounts import create_user
 from app.config import get_settings
 from app.db import Db
@@ -39,6 +39,7 @@ def _auth_out(user: User) -> AuthOut:
         access_token=create_access_token(user.id),
         expires_in=get_settings().access_token_minutes * 60,
         user=UserOut.model_validate(user),
+        demo=get_settings().demo_mode,
     )
 
 
@@ -73,6 +74,14 @@ def login(body: LoginIn, response: Response, db: Db) -> AuthOut:
 
 @router.post("/refresh")
 def refresh(response: Response, db: Db, cookie: SessionCookie = None) -> AuthOut:
+    if get_settings().demo_mode:
+        # Every visitor is signed in to the sample account. No session is stored.
+        visitor = db.get(User, demo.USER_ID)
+        if visitor is None:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The demonstration is being set up."
+            )
+        return _auth_out(visitor)
     try:
         session, value = sessions.rotate(db, cookie)
     except sessions.RefreshConflict:

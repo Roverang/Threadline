@@ -79,12 +79,16 @@ def _is_stale(document: Document) -> bool:
 
 
 def _can_retry(document: Document) -> bool:
+    if get_settings().demo_mode:
+        return False
     return document.status == DocumentStatus.FAILED or (
         document.status != DocumentStatus.READY and _is_stale(document)
     )
 
 
 def _can_delete(document: Document, membership: Membership) -> bool:
+    if get_settings().demo_mode:
+        return False
     return membership.role != Role.MEMBER or document.uploaded_by == membership.user_id
 
 

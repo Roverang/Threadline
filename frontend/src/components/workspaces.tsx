@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { PageShell } from "@/components/page-shell";
-import { api, errorMessage, type User } from "@/lib/session";
+import { api, errorMessage, useDemo, type User } from "@/lib/session";
 
 type Workspace = { id: string; name: string; role: "owner" | "admin" | "member" };
 
@@ -11,6 +11,7 @@ export function Workspaces({ user }: { user: User }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const demo = useDemo();
 
   useEffect(() => {
     api<Workspace[]>("/workspaces").then(setWorkspaces, (cause) => setError(errorMessage(cause)));
@@ -61,6 +62,7 @@ export function Workspaces({ user }: { user: User }) {
             ))}
           </ul>
         )}
+        {!demo && (
         <form onSubmit={create} className="flex flex-wrap items-end gap-3">
           <label className="grid min-w-48 flex-1 gap-1">
             New workspace name
@@ -70,6 +72,7 @@ export function Workspaces({ user }: { user: User }) {
             {busy ? "Creating…" : "Create workspace"}
           </button>
         </form>
+        )}
     </PageShell>
   );
 }

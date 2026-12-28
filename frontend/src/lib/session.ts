@@ -8,9 +8,9 @@ export type User = { id: string; email: string; name: string };
 
 export type Session =
   | { status: "loading" | "signed-out" | "unreachable" }
-  | { status: "signed-in"; user: User };
+  | { status: "signed-in"; user: User; demo: boolean };
 
-type AuthResponse = { access_token: string; user: User };
+type AuthResponse = { access_token: string; user: User; demo?: boolean };
 
 export class ApiError extends Error {
   constructor(
@@ -37,7 +37,7 @@ function setSession(next: Session) {
 
 function signedIn(body: AuthResponse) {
   accessToken = body.access_token;
-  setSession({ status: "signed-in", user: body.user });
+  setSession({ status: "signed-in", user: body.user, demo: body.demo ?? false });
 }
 
 function signedOut() {
@@ -148,4 +148,10 @@ export function useSession(): Session {
     () => session,
     () => LOADING,
   );
+}
+
+/** Whether this is the public demonstration, where nothing can be changed. */
+export function useDemo(): boolean {
+  const current = useSession();
+  return current.status === "signed-in" && current.demo;
 }

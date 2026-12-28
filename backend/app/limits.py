@@ -5,7 +5,6 @@ import threading
 import time
 from functools import lru_cache
 from typing import Protocol
-from uuid import UUID
 
 import redis
 
@@ -80,11 +79,28 @@ def get_limiter() -> Limiter:
     return RedisLimiter(settings.redis_url)
 
 
-def for_answers(user_id: UUID) -> int:
+def for_answers(subject: str) -> int:
     settings = get_settings()
     limits = {60: settings.answers_per_minute, 86400: settings.answers_per_day}
-    return get_limiter().hit(f"answers:{user_id}", limits)
+    return get_limiter().hit(f"answers:{subject}", limits) or _shared(
+        "answers", settings.demo_answers_per_day
+    )
 
 
-def for_searches(user_id: UUID) -> int:
-    return get_limiter().hit(f"searches:{user_id}", {60: get_settings().searches_per_minute})
+def for_searches(subject: str) -> int:
+    settings = get_settings()
+    limits = {60: settings.searches_per_minute}
+    return get_limiter().hit(f"searches:{subject}", limits) or _shared(
+        "searches", settings.demo_searches_per_day
+    )
+
+
+def for_requests(subject: str) -> int:
+    return get_limiter().hit(f"requests:{subject}", {60: get_settings().demo_requests_per_minute})
+
+
+def _shared(name: str, per_day: int) -> int:
+    """Addresses are cheap to come by, so a demonstration also has a limit for everyone."""
+    return (
+        get_limiter().hit(f"{name}:everyone", {86400: per_day}) if get_settings().demo_mode else 0
+    )
