@@ -1,7 +1,6 @@
 """Drafts an answer from numbered sources. The draft is not trusted: see app.answers."""
 
 import json
-import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Protocol
@@ -176,13 +175,13 @@ def _parse(response: dict) -> Draft:
 
 
 class MockGenerator:
-    """Offline stand-in: repeats the first sentence of the best source."""
+    """Offline stand-in: repeats the beginning of the best source."""
 
     def draft(self, question: str, history: list[Turn], sources: list[Source]) -> Draft:
-        sentence = re.split(r"(?<=[.!?])\s|\n", sources[0].text, maxsplit=1)[0]
-        citation = DraftCitation(source=1, quote=sentence)
+        opening = sources[0].text[:200]
+        citation = DraftCitation(source=1, quote=opening)
         return Draft(
-            answerable=True, statements=[DraftStatement(text=sentence, citations=[citation])]
+            answerable=True, statements=[DraftStatement(text=opening, citations=[citation])]
         )
 
 
