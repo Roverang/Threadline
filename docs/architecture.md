@@ -125,6 +125,12 @@ opens it from memory, with `#page=N` for PDFs.
 script. If Redis cannot be reached the request is refused, because the provider is metered. Waiting
 users get up to three attempts within 40 seconds; the Next.js proxy allows 60.
 
+**The demonstration is closed by default.** With `DEMO_MODE`, a guard on every router refuses any route
+missing from an allow-list, before authentication or reading a body, and a test walks all routes to
+prove it. Visitors get a 15-minute token for a shared member account from the refresh endpoint, and
+no session is stored. Addresses are counted by an HMAC of the network (/64 for IPv6), so none are
+kept.
+
 ## Data model
 
 | Table | Purpose |

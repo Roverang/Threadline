@@ -140,6 +140,30 @@ they may erase, given as `TEST_REDIS_URL`, and are skipped otherwise. CI always 
 After changing dependencies in `pyproject.toml`, regenerate the lock file with
 `uv pip compile pyproject.toml --universal --python-version 3.12 -o requirements.lock`.
 
+## Deploy the demonstration
+
+`DEMO_MODE=true` turns the app into a public, read-only demonstration. Visitors are signed in to one
+shared account with the sample documents in `backend/app/demo_files`. Registration, sign-in, uploads,
+retries, deletion and workspace creation are refused by the API, not just hidden. Limits count per
+network address, plus daily totals for everyone. No worker or file storage is needed.
+
+`vercel.json` deploys the frontend and the API as one Vercel project. It needs PostgreSQL with
+pgvector (`DATABASE_URL`), Redis (`REDIS_URL`), and these production variables: `DEMO_MODE=true`,
+`TASKS_EAGER=false`, `EMBEDDING_PROVIDER=gemini`, `GEMINI_API_KEY`, `JWT_SECRET`, `PUBLIC_URL`, and
+`CLIENT_IP_HEADER=x-vercel-forwarded-for`.
+
+With the same variables set locally, prepare the database, then deploy from the repository root:
+
+```powershell
+cd backend
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\python -m app.demo    # repeat after changing the sample files
+cd ..; vercel deploy --prod
+```
+
+Never point the demonstration at a database that holds real accounts; `app.demo` refuses to. Full
+accounts with uploads are not ready for the public: see the known gaps above.
+
 ## Configuration
 
 When upgrading an existing `backend/.env`, add `EMBEDDING_PROVIDER` (and `GEMINI_API_KEY` for
