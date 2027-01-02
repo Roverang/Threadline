@@ -42,7 +42,9 @@ def can_assign(actor: str, role: str) -> bool:
 
 
 def lock(db: Session, workspace_id: UUID) -> None:
-    db.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
+    # "No key update", so that rows referring to the workspace can still be added meanwhile.
+    query = select(Workspace.id).where(Workspace.id == workspace_id)
+    db.execute(query.with_for_update(key_share=True))
 
 
 def find(db: Session, workspace_id: UUID, user_id: UUID) -> Membership | None:

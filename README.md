@@ -6,10 +6,12 @@ in natural language across its connected documents and get answers that cite the
 **[Try the live demo](https://threadline-workspace.vercel.app)**, a read-only version with sample
 documents from a fictional company. No account is needed.
 
-**Current state: Phase 5.** You can create an account and workspaces, invite others, upload
+**Current state: Phase 6.** You can create an account and workspaces, invite others, upload
 documents and choose who reads them, search by meaning, and ask questions. Answers cite the
 document, and for PDFs the page, they came from, and never use a document the asker cannot read.
-The live demo still runs the read-only Phase 4 version.
+Google Drive,
+Slack and Notion connectors are built, but **tested only against stand-ins, not the real
+services**. The live demo still runs the read-only Phase 4 version.
 
 ## Status
 
@@ -20,7 +22,7 @@ The live demo still runs the read-only Phase 4 version.
 | P03 | Embeddings, vector indexing, semantic search | Done |
 | P04 | RAG answers with source citations | Done |
 | P05 | Authorization and account security | Done |
-| P06 | Google Drive, Slack and Notion connectors | Not started |
+| P06 | Google Drive, Slack and Notion connectors | Built; live verification pending |
 | P07 | Testing, reliability, performance | Not started |
 | P08 | UI polish, deployment, documentation | Not started |
 
@@ -32,6 +34,8 @@ What works:
 - Workspace invitations, roles and member management
 - Documents shared with the workspace or restricted to chosen members, enforced in listing,
   downloads, search and answers. See [docs/permissions.md](docs/permissions.md).
+- Import from Google Drive, Slack and Notion, keeping their permissions, with scheduled and manual
+  synchronization. Off until credentials are configured. See [docs/connectors.md](docs/connectors.md).
 - Google sign-in, off until credentials are configured. It is tested against a stub of Google's
   endpoints, not yet against Google itself.
 - Workspaces with a membership check on every workspace route
@@ -60,7 +64,7 @@ Known gaps:
 - Search always returns the closest passages, even when none is relevant, and it has no keyword
   matching for exact terms such as part numbers.
 - Email sending over SMTP is tested only against a stand-in, not a real mail server.
-- Owners and admins can read every document in their workspace. There is no audit log. Other
+- Owners and admins can read every uploaded document in their workspace. There is no audit log. Other
   limits of the permission model are listed in [docs/permissions.md](docs/permissions.md).
 - Scanned PDFs are not read (no OCR), and DOCX headers, footers and footnotes are left out.
 - A document whose task is lost stays queued until someone presses Retry, offered after 15 minutes.
@@ -176,6 +180,9 @@ accounts and uploads have not been opened to the public: see
 [the checklist](docs/permissions.md#before-letting-real-users-in) and the known gaps above.
 
 ## Configuration
+
+Upgrading to Phase 6 needs `alembic upgrade head`. Connectors stay off until configured; run the
+worker with `--beat` for scheduled synchronization.
 
 Upgrading to Phase 5 needs `alembic upgrade head`, and an `EMAIL_BACKEND` other than `console` if
 `PUBLIC_URL` is https and `DEMO_MODE` is off, or the API will not start.

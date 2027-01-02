@@ -42,6 +42,8 @@ FORBIDDEN = [
     ("POST", "/auth/reset-password"),
     ("POST", "/auth/logout-all"),
     ("POST", "/invitations/accept"),
+    ("GET", f"/workspaces/{WORKSPACE_ID}/connectors"),
+    ("POST", f"/workspaces/{WORKSPACE_ID}/connectors/slack"),
     ("POST", f"/workspaces/{WORKSPACE_ID}/invitations"),
     ("GET", f"/workspaces/{WORKSPACE_ID}/members"),
     ("POST", f"/workspaces/{WORKSPACE_ID}/documents?filename=a.txt"),

@@ -58,7 +58,9 @@ services:
     profiles: ["full"]
     build: ./backend
     image: threadline-backend
-    command: ["celery", "-A", "app.worker", "worker", "--loglevel", "info", "--concurrency", "2"]
+    # --beat schedules connector synchronization. Run it in one place only.
+    command: ["celery", "-A", "app.worker", "worker", "--loglevel", "info", "--concurrency", "2",
+              "--beat", "--schedule", "/tmp/celerybeat-schedule"]
     env_file: ./backend/.env
     environment: *backend-environment
     volumes:

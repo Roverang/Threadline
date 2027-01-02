@@ -1,5 +1,8 @@
 """Brings a connection's documents into step with its source.
 
+Nobody is given access to content that may be out of date: until a changed document has been
+fetched, only those who could read it before and still may can read it.
+
 Each run lists the whole selection, which is cheap: names, versions and readers, without
 content. Removals and changes of permission are applied at once, before anything slow, and then
 only new or changed content is fetched. Nothing is deleted unless the list is complete.
@@ -223,14 +226,11 @@ def _sync(db: Session, connection: Connection, schedule: Schedule) -> None:
                 items[item.external_id] = item
                 if len(items) > get_settings().connector_max_items:
                     raise ConnectorError("The selection has too many documents. Choose fewer.")
-        known = _apply_listing(db, connection_id, selection, items)
+        known = _apply_listing(db, connection_id, selection, items, cycle)
 
         stored = skipped = 0
         for item in items.values():
-            version, checked_at = known.get(item.external_id, (None, None))
-            if checked_at and (
-                checked_at >= cycle or (item.version is not None and item.version == version)
-            ):
+            if _is_current(item, *known.get(item.external_id, (None, None)), cycle):
                 continue
             # At least one document per run, so that repeating always gets further.
             if stored and time.monotonic() > deadline:
@@ -242,9 +242,10 @@ def _sync(db: Session, connection: Connection, schedule: Schedule) -> None:
             except (Transient, Revoked, Unauthorized):
                 raise
             except ConnectorError:
+                # For instance downloading was forbidden. A copy from before is removed.
                 logger.warning("Could not fetch an item of %s", connection_id, exc_info=True)
                 skipped += 1
-                continue
+                data = None
             outcome = _store(db, connection_id, selection, item, data, schedule)
             stored += outcome == "stored"
             skipped += outcome == "skipped"
@@ -267,13 +268,26 @@ def _current(db: Session, connection_id: UUID, selection: list[str]) -> Connecti
     return connection
 
 
-def _set_readers(db: Session, document_id: UUID, item: Item) -> None:
+def _is_current(
+    item: Item, version: str | None, checked_at: datetime | None, cycle: datetime
+) -> bool:
+    """Whether the stored content is known to be what the source has now."""
+    if checked_at is None:
+        return False
+    return checked_at >= cycle or (item.version is not None and item.version[:255] == version)
+
+
+def _set_readers(db: Session, document_id: UUID, item: Item, *, narrow_only: bool = False) -> None:
+    """Make the document's readers those the item states, or with `narrow_only` only remove."""
     wanted = {principal[:400]: expires for principal, expires in item.principals.items()}
     mine = DocumentPrincipal.document_id == document_id
     current = db.execute(
         select(DocumentPrincipal.principal, DocumentPrincipal.expires_at).where(mine)
     )
-    if dict(current.all()) == wanted:
+    existing = dict(current.all())
+    if narrow_only:
+        wanted = {principal: ends for principal, ends in wanted.items() if principal in existing}
+    if existing == wanted:
         return
     db.execute(delete(DocumentPrincipal).where(mine))
     db.add_all(
@@ -288,7 +302,11 @@ def _filename(title: str) -> str:
 
 
 def _apply_listing(
-    db: Session, connection_id: UUID, selection: list[str], items: dict[str, Item]
+    db: Session,
+    connection_id: UUID,
+    selection: list[str],
+    items: dict[str, Item],
+    cycle: datetime,
 ) -> dict[str, tuple[str | None, datetime | None]]:
     """Apply what the list alone tells: who may read, names, and what is gone.
 
@@ -302,7 +320,8 @@ def _apply_listing(
             gone.append(document.id)
             continue
         known[document.external_id] = (document.external_version, document.checked_at)
-        _set_readers(db, document.id, item)
+        current = _is_current(item, document.external_version, document.checked_at, cycle)
+        _set_readers(db, document.id, item, narrow_only=not current)
         try:
             name = _filename(item.name)
         except InvalidFile:
@@ -383,7 +402,7 @@ def _store(
     if existing is None:
         db.add(document)
         db.flush()
-        _set_readers(db, document.id, item)
+    _set_readers(db, document.id, item)
     db.commit()
     if changed and not schedule(document.id):
         db.execute(

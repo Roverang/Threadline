@@ -305,6 +305,45 @@ def test_access_ends_when_the_source_withdraws_it(people, uma, drive, model):
     assert drive.calls["content"] == fetched  # permissions need no download
 
 
+def test_new_readers_wait_for_current_content(people, uma, drive, db, monkeypatch):
+    """A file can be cleaned up and then shared. The old text must not reach the new reader."""
+    bob = people["bob"]
+    drive.add("f1", "First", PLAN, readers=[])
+    drive.add("f2", "Second", MENU, readers=[])
+    uma.select("shared")
+    for file_id in ("f1", "f2"):
+        drive.edit(file_id, f"Safe to share, {file_id}.")
+        drive.files[file_id]["permissions"] = [{"type": "user", "emailAddress": "bob@example.com"}]
+    monkeypatch.setattr(sync, "BUDGET_SECONDS", 0)
+    with pytest.raises(sync.Later):
+        run(db, uma)  # only one of the two has been fetched
+    assert len(bob.names()) == 1 and len(uma.names()) == 2
+    run(db, uma)
+    assert len(bob.names()) == 2
+
+
+def test_a_file_that_may_no_longer_be_downloaded_is_removed(uma, drive):
+    drive.add("f1", "Plan", PLAN)
+    uma.select("shared")
+    drive.edit("f1", MENU)
+    drive.fail(r"/export$", reply({"error": {"errors": [{"reason": "cannotDownload"}]}}, 403))
+    uma.sync()
+    assert uma.names() == []
+
+
+def test_reconnecting_shows_nothing_until_access_is_confirmed(uma, drive, db):
+    drive.add("f1", "Plan", PLAN)
+    uma.select("shared")
+    drive.refresh_revoked = True
+    drive.fail(r"/files$", reply({"error": {}}, 401))
+    uma.sync()
+    drive.refresh_revoked = False
+    drive.fail(r"/files$", reply({}, 503), times=sync.MAX_FAILURES)
+    uma.connect()  # the synchronization that follows cannot reach Drive
+    assert uma.connection()["status"] == "active"
+    assert uma.names() == []
+
+
 def test_an_unconfirmed_source_hides_its_documents(uma, drive, db):
     drive.add("f1", "Plan", PLAN)
     uma.select("shared")

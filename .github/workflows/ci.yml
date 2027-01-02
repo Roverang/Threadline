@@ -47,7 +47,7 @@ jobs:
       - run: pip install -r requirements.lock -e ".[dev]" pytest-github-actions-annotate-failures
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py --ignore tests/test_answers.py --ignore tests/test_limits.py --ignore tests/test_demo.py --ignore tests/test_access.py --ignore tests/test_members.py --ignore tests/test_account_security.py
+      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py --ignore tests/test_answers.py --ignore tests/test_limits.py --ignore tests/test_demo.py --ignore tests/test_access.py --ignore tests/test_members.py --ignore tests/test_account_security.py --ignore tests/test_google_drive.py --ignore tests/test_slack.py --ignore tests/test_notion.py
       - name: Search, answer and limit tests (real pgvector and Redis, none may be skipped)
         shell: bash # for pipefail
         run: |
@@ -60,6 +60,12 @@ jobs:
           pytest -v tests/test_access.py tests/test_members.py tests/test_account_security.py | tee access.log
           echo "::notice title=Authorization tests::$(tail -n 1 access.log)"
           ! grep -q SKIPPED access.log
+      - name: Connector tests against stand-in providers (none may be skipped)
+        shell: bash # for pipefail
+        run: |
+          pytest -v tests/test_google_drive.py tests/test_slack.py tests/test_notion.py | tee connectors.log
+          echo "::notice title=Connector tests (mocked providers)::$(tail -n 1 connectors.log)"
+          ! grep -q SKIPPED connectors.log
       - name: Worker integration tests (real Redis, none may be skipped)
         shell: bash # for pipefail
         run: |

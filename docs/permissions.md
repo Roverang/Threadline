@@ -23,7 +23,7 @@ outsider gets `404`, the same answer as for a workspace that does not exist.
 A workspace always keeps an owner. Membership changes lock the workspace and read roles again,
 so two owners who step down at the same moment cannot both succeed.
 
-## Documents
+## Uploaded documents
 
 A document is shared with the **workspace** (the default) or **restricted**. A restricted one is
 readable by its uploader, by members chosen by name, and by owners and admins. Admins are not
@@ -52,6 +52,37 @@ request takes effect at once. Two steps take long enough to need a second check:
 
 Removing a member deletes the grants to them, withdraws invitations they sent, and detaches them
 from their uploads, which stay in the workspace. Inviting them back restores none of it.
+
+## Imported documents
+
+Documents imported from [Google Drive, Slack or Notion](connectors.md) follow the **source**, not
+the table above. **Owners and admins get no bypass**, nobody can share them further in
+Threadline, and they are changed or deleted only at the source. The same SQL condition enforces
+this on listing, download, search, answers and citations.
+
+A member may read one only if the source gives it to them:
+
+| Source | Who can read it in Threadline |
+| --- | --- |
+| Google Drive | The person who connected; people the file is shared with by address; everyone at a domain, or every member, only if the file is shared that way **and** findable by search |
+| Slack, private channel | The channel's members |
+| Slack, public channel | Its members, and full members (not guests) of the Slack workspace |
+| Notion | Only the person who connected, because Notion's API does not say who else may |
+
+People at the source are matched to members by **verified** email address. Anything that cannot
+be established is left out: Google Group permissions, link-only sharing, permissions Google does
+not show to the connecting user, and Slack accounts without an address.
+
+**When a change takes effect.** At the next synchronization: within `CONNECTOR_SYNC_MINUTES` (60)
+or on **Sync now**. Imported documents are hidden from everyone if the source has not confirmed
+their readers for `CONNECTOR_MAX_STALENESS_HOURS` (24), and at once when the connection is
+revoked or disconnected.
+
+**Connections.** Any member can connect their own account. Only they see which folders, channels
+or pages it has. They, and owners and admins, can disconnect it; owners and admins see the
+account name, its owner and its errors, not its documents. Removing a member disconnects their
+accounts and removes what was imported through them, even where others could read it at the
+source.
 
 ## Invitations
 
@@ -106,11 +137,17 @@ a keyed hash.
 - `TASKS_EAGER=false` with Redis. Eager mode counts rate limits per process only.
 - `CLIENT_IP_HEADER` set to a header your platform overwrites. Without it, everyone behind the
   frontend's proxy may count as one network and share its limits.
+- `CONNECTOR_ENCRYPTION_KEYS` kept outside Git and the database, if sources are configured.
 - A `JWT_SECRET` used nowhere else. Changing it signs everyone out of their access tokens.
 
 ## Limitations
 
-- Owners and admins can read everything in their workspace.
+- Owners and admins can read every **uploaded** document in their workspace.
+- Source permissions are a copy. Between synchronizations, someone who lost access at the source
+  keeps it here.
+- Matching by address trusts the source's record of it. Whoever administers a Slack or Google
+  workspace and can assign an address controls who it matches.
+- The server's operator can read everything, including imported content.
 - Withdrawing access cannot recall what was already read, downloaded or shown in an open page.
 - Registration says when an address already has an account, and a reset request for a known
   address does slightly more work. Both reveal which addresses are registered, within limits.

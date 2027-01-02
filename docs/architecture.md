@@ -1,7 +1,5 @@
 # Architecture
 
-Sections marked **Planned** describe intent, not existing code.
-
 ## System
 
 ```mermaid
@@ -16,10 +14,9 @@ flowchart LR
   W --> F
   W --> G[Gemini API]
   A --> G
-  W -.-> S[Drive, Slack, Notion]
+  W --> S[Drive, Slack, Notion]
+  A --> S
 ```
-
-Solid lines exist today. Dotted lines are planned.
 
 ## Decisions
 
@@ -137,6 +134,19 @@ prove it. Visitors get a 15-minute token for a shared member account from the re
 no session is stored. Addresses are counted by an HMAC of the network (/64 for IPv6), so none are
 kept.
 
+**A connector only describes its source.** Each implements `app.connectors.base.Connector`:
+authorize, refresh, revoke, what can be chosen, and the complete list of documents with their
+readers. One engine, `app.sync`, does the storing, diffing, deleting, retrying and locking, so
+another source is one module and a registry entry.
+
+**Synchronization lists everything and fetches what changed.** Change feeds do not reliably report
+permissions inherited from folders or channel membership, and a missed revocation leaks. Listing
+metadata on each run is simpler and self-correcting, at a cost that grows with the selection.
+
+**Imported access comes only from the source.** Readers are rows of `document_principals`,
+matched in the same query as every other access rule. One document is kept per connection, so one
+member's view of a file can never widen another's; search shows identical passages once.
+
 ## Data model
 
 | Table | Purpose |
@@ -151,9 +161,5 @@ kept.
 | `documents` | Upload metadata, content hash, visibility, processing state and extracted text |
 | `document_grants` | Members a restricted document is shared with |
 | `chunks` | Passage text, page and offset, content hash, embedding and the model that made it |
-
-## Planned
-
-- **P06 Connectors.** Each keeps a sync cursor, and carries source permissions into the access
-  model. Owners and admins currently read every document, which source permissions may forbid:
-  that has to be decided before connectors import restricted content.
+| `connections` | A member's authorization of a source: encrypted tokens, selection, sync state |
+| `document_principals` | Who the source lets read an imported document |

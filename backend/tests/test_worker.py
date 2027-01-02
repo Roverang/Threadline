@@ -10,17 +10,21 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+import httpx
 import pytest
 import redis
 from sqlalchemy import select
 
+from app import connectors
 from app.indexing import BATCH_SIZE
 from app.models import Chunk, Document
 from app.worker import enqueue
 from tests import files
 from tests.conftest import publishing
+from tests.fakes import FakeDrive
 
 REDIS_URL = os.environ.get("TEST_REDIS_URL")
 pytestmark = pytest.mark.skipif(
@@ -135,3 +139,31 @@ def test_indexing_resumes_after_a_killed_worker_process(ada, url, tmp_path, db):
     search = url.replace("/documents", "/search")
     results = ada.post(search, json={"query": "topic7"}).json()["results"]
     assert "topic7 " in results[0]["excerpt"]
+
+
+def test_a_connector_synchronizes_on_the_worker_and_waits_out_limits(
+    ada, workspace_id, url, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(connectors, "transport", httpx.MockTransport(FakeDrive()))
+    sources = f"/api/v1/workspaces/{workspace_id}/connectors"
+    started = ada.post(f"{sources}/google_drive").json()["authorize_url"]
+    ada.get(
+        "/api/v1/connectors/google_drive/callback",
+        params={"code": "c", "state": parse_qs(urlsplit(started).query)["state"][0]},
+        follow_redirects=False,
+    )
+    connection = ada.get(sources).json()["connections"][0]["id"]
+    chosen = ada.put(f"{sources}/{connection}/selection", json={"ids": ["shared"]})
+    assert chosen.status_code == 204, chosen.text
+    assert ada.get(url).json()["total"] == 0  # queued, and no worker yet
+
+    with running_worker(tmp_path, "tests.connector_worker") as log:
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            items = ada.get(url).json()["items"]
+            if items and items[0]["status"] == "ready":
+                break
+            time.sleep(0.2)
+        assert [(item["filename"], item["status"]) for item in items] == [("Plan.md", "ready")]
+        assert "Retry in" in log.read_text()
+    assert ada.get(sources).json()["connections"][0]["error"] is None

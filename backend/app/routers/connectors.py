@@ -190,6 +190,9 @@ def callback(
     elif connection.account_id != account.id:
         # Its documents belong to the other account.
         return finish(f"{back}?connection=other-account")
+    elif connection.status == ConnectionStatus.REVOKED:
+        # Nothing is shown again until the source has said who may read it now.
+        connection.confirmed_at = None
     connection.account_label = account.label[:320]
     connection.status, connection.error = ConnectionStatus.ACTIVE, None
     sync.store_tokens(connection, tokens)
