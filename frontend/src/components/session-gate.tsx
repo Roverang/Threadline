@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import { UnverifiedNotice } from "@/components/verify-email";
 import { restoreSession, useSession, type User } from "@/lib/session";
 
 function Notice({ children }: { children: ReactNode }) {
@@ -39,7 +40,10 @@ export function SignedIn({ children }: { children: (user: User) => ReactNode }) 
     if (session.status === "signed-out") router.replace("/login");
   }, [session.status, router]);
 
-  if (session.status === "signed-in") return children(session.user);
+  if (session.status === "signed-in") {
+    if (session.user.email_verified === false) return <UnverifiedNotice user={session.user} />;
+    return children(session.user);
+  }
   if (session.status === "unreachable") return <Unreachable />;
   return <Pending>Opening Threadline…</Pending>;
 }

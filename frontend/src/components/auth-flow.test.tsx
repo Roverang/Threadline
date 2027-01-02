@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(query),
 }));
 
-const USER = { id: "1", email: "ada@example.com", name: "Ada" };
+const USER = { id: "1", email: "ada@example.com", name: "Ada", email_verified: true };
 const json = (body: unknown, status = 200) => Response.json(body as object, { status });
 
 let routes: Record<string, () => Response>;

@@ -4,7 +4,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-export type User = { id: string; email: string; name: string };
+export type User = { id: string; email: string; name: string; email_verified: boolean };
 
 export type Session =
   | { status: "loading" | "signed-out" | "unreachable" }
@@ -136,6 +136,22 @@ export const signUp = (body: { name: string; email: string; password: string }) 
 export async function signOut(): Promise<void> {
   const response = await send("/auth/logout", { method: "POST" });
   if (!response.ok) throw await toError(response);
+  signedOut();
+}
+
+/** Forget the session here, after the server has ended it. */
+export function endSession(): void {
+  signedOut();
+}
+
+/** Read the account again, after something about it changed. */
+export async function refreshUser(): Promise<void> {
+  const user = await api<User>("/auth/me");
+  if (session.status === "signed-in") setSession({ ...session, user });
+}
+
+export async function signOutEverywhere(): Promise<void> {
+  await api("/auth/logout-all", { method: "POST" });
   signedOut();
 }
 

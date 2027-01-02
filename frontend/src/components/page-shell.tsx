@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { errorMessage, signOut, useDemo, type User } from "@/lib/session";
+import {
+  errorMessage,
+  signOut,
+  signOutEverywhere,
+  useDemo,
+  type User,
+} from "@/lib/session";
 
 export function PageShell({ user, children }: { user: User; children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
@@ -21,13 +27,23 @@ export function PageShell({ user, children }: { user: User; children: ReactNode 
             private.
           </p>
         ) : (
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-4">
             <span className="truncate text-muted">{user.email}</span>
             <button
               className="link"
               onClick={() => signOut().catch((cause) => setError(errorMessage(cause)))}
             >
               Sign out
+            </button>
+            <button
+              className="link"
+              onClick={() => {
+                if (window.confirm("Sign out on every device, including this one?")) {
+                  signOutEverywhere().catch((cause) => setError(errorMessage(cause)));
+                }
+              }}
+            >
+              Sign out everywhere
             </button>
           </div>
         )}

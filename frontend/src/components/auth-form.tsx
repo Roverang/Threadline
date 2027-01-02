@@ -27,7 +27,19 @@ const COPY = {
   },
 } as const;
 
-export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
+export function AuthForm({
+  mode,
+  notice,
+  email,
+  onSwitch,
+}: {
+  mode: keyof typeof COPY;
+  /** Why the visitor is being asked to sign in. */
+  notice?: string;
+  email?: string;
+  /** Switches between signing in and registering without leaving the page. */
+  onSwitch?: () => void;
+}) {
   const copy = COPY[mode];
   const redirectError = GOOGLE_ERRORS[useSearchParams().get("error") ?? ""] ?? null;
   const [error, setError] = useState<string | null>(redirectError);
@@ -64,13 +76,15 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
         <h1 className="text-2xl font-semibold tracking-tight">{copy.title}</h1>
       </header>
 
+      {notice && <p>{notice}</p>}
+
       {error && (
         <p role="alert" className="text-danger">
           {error}
         </p>
       )}
 
-      <form onSubmit={submit} className="grid gap-4">
+      <form key={mode} onSubmit={submit} className="grid gap-4">
         {mode === "register" && (
           <label className="grid gap-1">
             Name
@@ -79,7 +93,14 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
         )}
         <label className="grid gap-1">
           Email
-          <input className="input" name="email" type="email" autoComplete="email" required />
+          <input
+            className="input"
+            name="email"
+            type="email"
+            autoComplete="email"
+            defaultValue={email}
+            required
+          />
         </label>
         <label className="grid gap-1">
           Password
@@ -104,7 +125,13 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
         </button>
       </form>
 
-      {google && (
+      {mode === "login" && (
+        <Link className="link" href="/forgot-password">
+          Forgot your password?
+        </Link>
+      )}
+
+      {google && !onSwitch && (
         <a className="button-secondary" href="/api/v1/auth/google/start">
           Continue with Google
         </a>
@@ -112,9 +139,15 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
 
       <p className="text-muted">
         {copy.prompt}{" "}
-        <Link className="link" href={copy.link.href}>
-          {copy.link.label}
-        </Link>
+        {onSwitch ? (
+          <button className="link" onClick={onSwitch}>
+            {copy.link.label}
+          </button>
+        ) : (
+          <Link className="link" href={copy.link.href}>
+            {copy.link.label}
+          </Link>
+        )}
       </p>
     </main>
   );

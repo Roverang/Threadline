@@ -6,7 +6,7 @@ import { PageShell } from "./page-shell";
 import { Workspaces } from "./workspaces";
 import { restoreSession } from "@/lib/session";
 
-const USER = { id: "u", email: "visitor@demo.invalid", name: "Visitor" };
+const USER = { id: "u", email: "visitor@demo.invalid", name: "Visitor", email_verified: true };
 
 beforeEach(async () => {
   vi.stubGlobal("fetch", async (url: string) => {

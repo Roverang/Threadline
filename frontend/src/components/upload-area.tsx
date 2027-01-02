@@ -19,6 +19,7 @@ export function UploadArea({
 }) {
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [restricted, setRestricted] = useState(false);
   const limit = maxBytes === null ? null : `${Math.floor(maxBytes / 1024 ** 2)} MB`;
 
   const change = (id: number, changes: Partial<Transfer>) =>
@@ -38,7 +39,8 @@ export function UploadArea({
       }
       change(id, { state: "uploading" });
       try {
-        await api(`${path}?filename=${encodeURIComponent(file.name)}`, {
+        const visibility = restricted ? "&visibility=restricted" : "";
+        await api(`${path}?filename=${encodeURIComponent(file.name)}${visibility}`, {
           method: "POST",
           body: file,
         });
@@ -58,6 +60,17 @@ export function UploadArea({
 
   return (
     <section className="grid gap-3">
+      <label className="flex flex-wrap items-center gap-3">
+        New documents can be read by
+        <select
+          className="input !w-auto"
+          value={restricted ? "restricted" : "workspace"}
+          onChange={(event) => setRestricted(event.target.value === "restricted")}
+        >
+          <option value="workspace">everyone in the workspace</option>
+          <option value="restricted">me, owners and admins</option>
+        </select>
+      </label>
       <label
         className={`grid cursor-pointer gap-2 rounded-md border border-dashed p-5 ${
           dragging ? "border-accent bg-surface" : "border-line"

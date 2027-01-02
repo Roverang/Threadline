@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DocumentAccess } from "@/components/document-access";
 import { UploadArea } from "@/components/upload-area";
 import { api, errorMessage, useDemo } from "@/lib/session";
 
@@ -12,6 +13,8 @@ type Document = {
   error: string | null;
   can_retry: boolean;
   can_delete: boolean;
+  visibility: "workspace" | "restricted";
+  can_share: boolean;
 };
 
 type DocumentPage = { items: Document[]; total: number; max_upload_bytes: number };
@@ -33,6 +36,7 @@ export function Documents({ path }: { path: string }) {
   const [data, setData] = useState<DocumentPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
   const reload = () => setVersion((current) => current + 1);
 
   // Fetch, then keep fetching while anything on this page is still being processed.
@@ -127,6 +131,7 @@ export function Documents({ path }: { path: string }) {
                       {STATUS[document.status]}
                     </span>
                     {document.error && <> · {document.error}</>}
+                    {document.visibility === "restricted" && <> · Restricted</>}
                   </p>
                 </div>
                 {document.can_retry && (
@@ -138,6 +143,16 @@ export function Documents({ path }: { path: string }) {
                     Retry
                   </button>
                 )}
+                {document.can_share && (
+                  <button
+                    className="link"
+                    aria-label={`Access to ${document.filename}`}
+                    aria-expanded={sharing === document.id}
+                    onClick={() => setSharing(sharing === document.id ? null : document.id)}
+                  >
+                    Access
+                  </button>
+                )}
                 {document.can_delete && (
                   <button
                     className="link"
@@ -146,6 +161,16 @@ export function Documents({ path }: { path: string }) {
                   >
                     Delete
                   </button>
+                )}
+                {sharing === document.id && (
+                  <DocumentAccess
+                    workspacePath={path.replace(/\/documents$/, "")}
+                    documentId={document.id}
+                    onClose={() => {
+                      setSharing(null);
+                      reload();
+                    }}
+                  />
                 )}
               </li>
             ))}

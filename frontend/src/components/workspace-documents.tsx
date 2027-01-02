@@ -5,10 +5,11 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Ask } from "@/components/ask";
 import { Documents } from "@/components/documents";
+import { Members } from "@/components/members";
 import { PageShell } from "@/components/page-shell";
 import { Search } from "@/components/search";
 import { SignedIn } from "@/components/session-gate";
-import { api, errorMessage } from "@/lib/session";
+import { api, errorMessage, useDemo, type User } from "@/lib/session";
 
 export function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
@@ -16,7 +17,7 @@ export function WorkspaceDocuments() {
     <SignedIn>
       {(user) => (
         <PageShell user={user}>
-          <Workspace key={workspaceId} id={workspaceId} />
+          <Workspace key={workspaceId} id={workspaceId} user={user} />
         </PageShell>
       )}
     </SignedIn>
@@ -28,7 +29,8 @@ const MODES = [
   { id: "search", label: "Find passages" },
 ] as const;
 
-function Workspace({ id }: { id: string }) {
+function Workspace({ id, user }: { id: string; user: User }) {
+  const demo = useDemo();
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("ask");
@@ -81,6 +83,7 @@ function Workspace({ id }: { id: string }) {
             <Search path={`${path}/search`} />
           </div>
           <Documents path={`${path}/documents`} />
+          {!demo && <Members path={path} user={user} />}
         </>
       )}
     </>
