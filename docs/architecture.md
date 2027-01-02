@@ -28,16 +28,17 @@ backend. The session cookie is therefore first-party even when the two are hoste
 domains, and the API needs no CORS policy.
 
 **Short access tokens, rotating refresh sessions.** The access token is a 15-minute HS256 JWT held
-only in page memory. The refresh secret is an `HttpOnly`, `SameSite=Lax` cookie scoped to
+only in page memory and bound to its sign-in session, which each request checks. The refresh secret is
+an `HttpOnly`, `SameSite=Lax` cookie scoped to
 `/api/v1/auth`; the database stores only its SHA-256 hash. Each refresh replaces the secret.
 Presenting a replaced secret revokes the session, except within 10 seconds of the rotation, when
 the API answers `409` so that a second tab can retry with the newer cookie. Sessions end 30 days
-after sign-in regardless of activity. Signing out does not cancel an access token already issued;
-it lapses within 15 minutes.
+after sign-in regardless of activity. Ending a session also ends its access tokens, at the cost of
+one lookup per request.
 
-**Google accounts are never linked by email.** Threadline does not verify the email of a password
-account, so linking on a matching address would let whoever registered it first keep access. The
-user is told to sign in with their password instead.
+**Google accounts are never linked by email.** A password account may be unverified, so linking on
+a matching address could let whoever registered it first keep access. The user is told to sign in
+with their password instead.
 
 **The workspace is the tenant boundary.** Every tenant-owned table will carry `workspace_id`.
 Routes below `/workspaces/{workspace_id}` depend on `current_membership`, which answers `404` for
@@ -71,8 +72,13 @@ that `run_id` is current: an outdated run cannot overwrite a newer one, and a de
 deleted. Attempts are counted when claiming, so
 a file that crashes its worker is given up on after four tries.
 
-**Duplicates are decided by content.** A unique constraint on workspace and SHA-256 hash settles
-simultaneous uploads. The same file may exist in different workspaces, and neither learns of it.
+**Duplicates are decided by content.** A file is refused if the uploader can already read a document
+with the same SHA-256 hash in the workspace; a lock on the workspace settles simultaneous uploads.
+Hidden documents and other workspaces are never considered, so a refusal reveals nothing.
+
+**Access is a condition inside each query.** `access.readable` is part of the `WHERE` clause for
+listing, downloads, search and answers, never a filter applied afterwards, so a hidden document
+cannot affect results or counts. See [permissions.md](permissions.md).
 
 **Deletion removes the file first.** If storage fails, the document stays listed and deletion can be
 repeated, rather than leaving an unseen copy behind.
@@ -136,16 +142,18 @@ kept.
 | Table | Purpose |
 | --- | --- |
 | `users` | Lowercase unique email; `password_hash` is null for Google-only users |
+| `email_tokens` | Hashes of single-use verification and reset links |
 | `oauth_accounts` | Maps a provider's subject id to a user |
 | `auth_sessions` | One signed-in browser: current and previous secret hash, expiry, revocation |
 | `workspaces` | Tenant |
 | `memberships` | User's role in a workspace: `owner`, `admin` or `member` |
-| `documents` | Upload metadata, content hash, processing state and extracted text |
+| `invitations` | Pending offers of membership to an address |
+| `documents` | Upload metadata, content hash, visibility, processing state and extracted text |
+| `document_grants` | Members a restricted document is shared with |
 | `chunks` | Passage text, page and offset, content hash, embedding and the model that made it |
 
 ## Planned
 
-- **P05 Permissions.** Document access is filtered inside the search query, never after it, so
-  hidden documents cannot affect results. PostgreSQL row-level security is under consideration as
-  a second layer. Member invitations and role enforcement land here.
-- **P06 Connectors.** Each keeps a sync cursor, and carries source permissions into P05's model.
+- **P06 Connectors.** Each keeps a sync cursor, and carries source permissions into the access
+  model. Owners and admins currently read every document, which source permissions may forbid:
+  that has to be decided before connectors import restricted content.

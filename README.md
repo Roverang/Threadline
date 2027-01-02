@@ -6,8 +6,10 @@ in natural language across its connected documents and get answers that cite the
 **[Try the live demo](https://threadline-workspace.vercel.app)**, a read-only version with sample
 documents from a fictional company. No account is needed.
 
-**Current state: Phase 4.** You can create an account and workspaces, upload documents, search them
-by meaning, and ask questions. Answers cite the document, and for PDFs the page, they came from.
+**Current state: Phase 5.** You can create an account and workspaces, invite others, upload
+documents and choose who reads them, search by meaning, and ask questions. Answers cite the
+document, and for PDFs the page, they came from, and never use a document the asker cannot read.
+The live demo still runs the read-only Phase 4 version.
 
 ## Status
 
@@ -17,7 +19,7 @@ by meaning, and ask questions. Answers cite the document, and for PDFs the page,
 | P02 | Document ingestion and background processing | Done |
 | P03 | Embeddings, vector indexing, semantic search | Done |
 | P04 | RAG answers with source citations | Done |
-| P05 | Authorization and tenant isolation | Not started |
+| P05 | Authorization and account security | Done |
 | P06 | Google Drive, Slack and Notion connectors | Not started |
 | P07 | Testing, reliability, performance | Not started |
 | P08 | UI polish, deployment, documentation | Not started |
@@ -26,6 +28,10 @@ What works:
 
 - Email and password accounts (Argon2id), 15-minute JWTs, and rotating refresh sessions with
   reuse detection
+- Email verification, password reset, sign-out everywhere and limits on sign-in attempts
+- Workspace invitations, roles and member management
+- Documents shared with the workspace or restricted to chosen members, enforced in listing,
+  downloads, search and answers. See [docs/permissions.md](docs/permissions.md).
 - Google sign-in, off until credentials are configured. It is tested against a stub of Google's
   endpoints, not yet against Google itself.
 - Workspaces with a membership check on every workspace route
@@ -53,9 +59,9 @@ Known gaps:
 - Conversations are not stored; they end when the page is closed.
 - Search always returns the closest passages, even when none is relevant, and it has no keyword
   matching for exact terms such as part numbers.
-- No email verification, password reset or login rate limiting. Do not expose this publicly yet.
-- Every member sees every document in a workspace. Roles only decide who may delete documents, and
-  there is no way to invite members.
+- Email sending over SMTP is tested only against a stand-in, not a real mail server.
+- Owners and admins can read every document in their workspace. There is no audit log. Other
+  limits of the permission model are listed in [docs/permissions.md](docs/permissions.md).
 - Scanned PDFs are not read (no OCR), and DOCX headers, footers and footnotes are left out.
 - A document whose task is lost stays queued until someone presses Retry, offered after 15 minutes.
 - Only the read-only demonstration is deployed. It runs on free plans: Gemini allows few requests per
@@ -88,6 +94,10 @@ Copy-Item .env.example .env    # then set JWT_SECRET; the file says how
 .venv\Scripts\alembic upgrade head
 .venv\Scripts\uvicorn app.main:app --reload
 ```
+
+**Email.** With the default `EMAIL_BACKEND=console`, nothing is sent: the API's terminal prints
+each message, so open the verification or invitation link from there. A new account can do nothing
+until its address is confirmed. Accounts from before Phase 5 confirm theirs at their next visit.
 
 **Embeddings.** `.env.example` sets `EMBEDDING_PROVIDER=mock`, which needs no key but only matches
 shared words. For real semantic search, create a key at https://aistudio.google.com/apikey, then set
@@ -161,10 +171,14 @@ Deploy from the repository root with `vercel deploy --prod`. The production buil
 previous deployment stays online. It runs there because Vercel does not let the database address be
 read anywhere else. Check the result with `python -m scripts.check_live <url>` from `backend`.
 
-Never point the demonstration at a database that holds real accounts; `app.demo` refuses to. Full
-accounts with uploads are not ready for the public: see the known gaps above.
+Never point the demonstration at a database that holds real accounts; `app.demo` refuses to. Real
+accounts and uploads have not been opened to the public: see
+[the checklist](docs/permissions.md#before-letting-real-users-in) and the known gaps above.
 
 ## Configuration
+
+Upgrading to Phase 5 needs `alembic upgrade head`, and an `EMAIL_BACKEND` other than `console` if
+`PUBLIC_URL` is https and `DEMO_MODE` is off, or the API will not start.
 
 When upgrading an existing `backend/.env`, add `EMBEDDING_PROVIDER` (and `GEMINI_API_KEY` for
 Gemini), or the API will not start. After changing the embedding provider, model or dimensions, run

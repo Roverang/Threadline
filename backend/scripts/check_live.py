@@ -38,6 +38,11 @@ FORBIDDEN = [
     ("GET", "/auth/google/start"),
     ("GET", "/auth/google/callback"),
     ("POST", "/workspaces"),
+    ("POST", "/auth/forgot-password"),
+    ("POST", "/auth/reset-password"),
+    ("POST", "/auth/logout-all"),
+    ("POST", "/invitations/accept"),
+    ("POST", f"/workspaces/{WORKSPACE_ID}/invitations"),
     ("GET", f"/workspaces/{WORKSPACE_ID}/members"),
     ("POST", f"/workspaces/{WORKSPACE_ID}/documents?filename=a.txt"),
 ]

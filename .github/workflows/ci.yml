@@ -47,13 +47,19 @@ jobs:
       - run: pip install -r requirements.lock -e ".[dev]" pytest-github-actions-annotate-failures
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py --ignore tests/test_answers.py --ignore tests/test_limits.py --ignore tests/test_demo.py
+      - run: pytest -rs --ignore tests/test_worker.py --ignore tests/test_search.py --ignore tests/test_answers.py --ignore tests/test_limits.py --ignore tests/test_demo.py --ignore tests/test_access.py --ignore tests/test_members.py --ignore tests/test_account_security.py
       - name: Search, answer and limit tests (real pgvector and Redis, none may be skipped)
         shell: bash # for pipefail
         run: |
           pytest -v tests/test_search.py tests/test_answers.py tests/test_limits.py tests/test_demo.py | tee search.log
           echo "::notice title=Search and answer tests::$(tail -n 1 search.log)"
           ! grep -q SKIPPED search.log
+      - name: Authorization and account security tests (none may be skipped)
+        shell: bash # for pipefail
+        run: |
+          pytest -v tests/test_access.py tests/test_members.py tests/test_account_security.py | tee access.log
+          echo "::notice title=Authorization tests::$(tail -n 1 access.log)"
+          ! grep -q SKIPPED access.log
       - name: Worker integration tests (real Redis, none may be skipped)
         shell: bash # for pipefail
         run: |
