@@ -146,10 +146,6 @@ def _guarded(db: Session, connection: Connection, schedule: Schedule) -> None:
         message = f"{title} asked to slow down. Synchronization will continue."
         _record(db, connection_id, error=message, queued_at=func.now())
         raise Later(error.retry_after) from error
-    except SoftTimeLimitExceeded as error:
-        db.rollback()
-        _record(db, connection_id, queued_at=func.now())
-        raise Later(1) from error
     except (Revoked, Unauthorized):
         db.rollback()
         _end(
@@ -159,14 +155,19 @@ def _guarded(db: Session, connection: Connection, schedule: Schedule) -> None:
             credentials=None,
             error=f"{title} no longer accepts this authorization. Connect again.",
         )
-    except (Transient, StorageError) as error:
+    # Counted too: if listing alone outlasts a task, repeating it would never end.
+    except (Transient, StorageError, SoftTimeLimitExceeded) as error:
         db.rollback()
         logger.warning("Synchronizing connection %s failed", connection_id, exc_info=True)
         failures = db.get_one(Connection, connection_id).failures + 1
         if failures < MAX_FAILURES:
             _record(db, connection_id, failures=failures, queued_at=func.now())
             raise Later(min(30 * 2**failures, 600)) from error
-        _end(db, connection_id, error=f"{title} could not be reached. It will be tried again.")
+        _end(
+            db,
+            connection_id,
+            error=f"Synchronizing with {title} failed repeatedly. It will be tried again.",
+        )
     except crypto.Unreadable:
         db.rollback()
         logger.error("Credentials of connection %s cannot be decrypted", connection_id)
@@ -281,6 +282,11 @@ def _set_readers(db: Session, document_id: UUID, item: Item) -> None:
     )
 
 
+def _filename(title: str) -> str:
+    """A source's titles are not paths, and may be longer than a filename."""
+    return clean_filename(title.replace("/", "-").replace("\\", "-")[-255:])
+
+
 def _apply_listing(
     db: Session, connection_id: UUID, selection: list[str], items: dict[str, Item]
 ) -> dict[str, tuple[str | None, datetime | None]]:
@@ -298,7 +304,7 @@ def _apply_listing(
         known[document.external_id] = (document.external_version, document.checked_at)
         _set_readers(db, document.id, item)
         try:
-            name = clean_filename(item.name)
+            name = _filename(item.name)
         except InvalidFile:
             name = document.filename
         if name != document.filename:
@@ -342,7 +348,7 @@ def _store(
     name = kind = None
     if data is not None and 0 < len(data) <= get_settings().max_upload_bytes:
         try:
-            name = clean_filename(item.name)
+            name = _filename(item.name)
             kind = detect_kind(name, BytesIO(data))
         except InvalidFile:
             kind = None

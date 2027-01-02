@@ -170,3 +170,53 @@ class FakeSlack(Fake):
         key = (channel["id"], params["ts"])
         parent = next(m for m in self.messages[channel["id"]] if m["ts"] == params["ts"])
         return reply({"ok": True, "messages": [parent, *self.replies.get(key, [])]})
+
+
+class FakeNotion(Fake):
+    def __init__(self) -> None:
+        super().__init__()
+        self.pages: dict[str, dict] = {}
+        self.markdown: dict[str, str] = {}
+        self.unsearchable: set[str] = set()
+        self.revoked = 0
+        self.valid = "notion-access-1"
+
+    def add(self, page_id, title, markdown, parent=None, edited="2027-01-01T00:00:00+00:00"):
+        title_property = {"type": "title", "title": [{"plain_text": title}]}
+        self.pages[page_id] = {
+            "object": "page",
+            "id": page_id,
+            "properties": {"title": title_property},
+            "parent": {"type": "page_id", "page_id": parent} if parent else {"type": "workspace"},
+            "last_edited_time": edited,
+            "in_trash": False,
+        }
+        self.markdown[page_id] = markdown
+
+    def handle(self, request, path):
+        path = path.removeprefix("/v1")
+        if path == "/oauth/token":
+            if b"refresh_token" in request.content and self.refresh_revoked:
+                return reply({"error": "invalid_grant"}, 400)
+            self.issued += 1
+            self.valid = f"notion-access-{self.issued}"
+            body = {"access_token": self.valid, "refresh_token": f"notion-refresh-{self.issued}"}
+            owner = {"type": "user", "user": {"id": "person-1"}}
+            return reply(body | {"workspace_id": "W1", "workspace_name": "Fern", "owner": owner})
+        if path == "/oauth/revoke":
+            self.revoked += 1
+            return reply({})
+        assert request.headers["notion-version"] == "2026-12-01"
+        if request.headers["authorization"] != f"Bearer {self.valid}":
+            return reply({"code": "unauthorized"}, 401)
+        if path == "/search":
+            found = [p for i, p in self.pages.items() if i not in self.unsearchable]
+            return reply({"results": found, "has_more": False, "next_cursor": None})
+        page_id, _, action = path.removeprefix("/pages/").partition("/")
+        if page_id not in self.pages:
+            return reply({"code": "object_not_found"}, 404)
+        if action != "markdown":
+            return reply(self.pages[page_id])
+        self.calls["content"] += 1
+        return reply({"markdown": self.markdown[page_id], "truncated": False,
+                      "unknown_block_ids": []})  # fmt: skip

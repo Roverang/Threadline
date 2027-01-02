@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select, update
 
 from app import connectors, embeddings, generation, sync
@@ -409,7 +410,7 @@ def test_repeated_failures_give_up_until_the_next_time(uma, drive, db):
             run(db, uma)
     run(db, uma)
     connection = uma.connection()
-    assert not connection["syncing"] and "could not be reached" in connection["error"]
+    assert not connection["syncing"] and "failed repeatedly" in connection["error"]
 
 
 def test_a_large_import_continues_where_it_stopped(uma, drive, db, monkeypatch):
@@ -457,6 +458,26 @@ def test_only_connections_not_attempted_lately_are_due(uma, db):
     db.execute(update(Connection).values(queued_at=datetime.now(UTC) - timedelta(hours=2)))
     db.commit()
     assert sync.due(db) == [connection_id]
+
+
+def test_source_titles_are_not_paths(uma, drive):
+    drive.add("f1", "Q1/Q2 plan", PLAN)
+    uma.select("shared")
+    assert uma.names() == ["Q1-Q2 plan.md"]
+
+
+def test_a_listing_that_outlasts_the_task_is_not_repeated_for_ever(uma, db, monkeypatch):
+    uma.select("shared")
+
+    def too_slow(*args):
+        raise SoftTimeLimitExceeded
+
+    monkeypatch.setattr(connectors.REGISTRY["google_drive"], "items", too_slow)
+    for _ in range(sync.MAX_FAILURES - 1):
+        with pytest.raises(sync.Later):
+            run(db, uma)
+    run(db, uma)
+    assert not uma.connection()["syncing"]
 
 
 # --- ending it ------------------------------------------------------------------------------

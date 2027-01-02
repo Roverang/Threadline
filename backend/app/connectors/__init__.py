@@ -5,10 +5,11 @@ import httpx
 from app.config import get_settings
 from app.connectors.base import Connector
 from app.connectors.google_drive import GoogleDrive
+from app.connectors.notion import Notion
 from app.connectors.slack import Slack
 
 REGISTRY: dict[str, Connector] = {
-    connector.provider: connector for connector in (GoogleDrive(), Slack())
+    connector.provider: connector for connector in (GoogleDrive(), Slack(), Notion())
 }
 
 # Tests replace this to stand in for the providers.
