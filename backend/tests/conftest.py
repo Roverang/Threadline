@@ -27,8 +27,10 @@ os.environ |= {
     "ANSWERS_PER_MINUTE": "50",
     "GOOGLE_CLIENT_ID": "test-client",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
+    "EMAIL_BACKEND": "memory",
 }
 
+import re
 import shutil
 from contextlib import contextmanager
 
@@ -39,7 +41,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app import ingestion
+from app import ingestion, limits, mail
 from app.db import get_engine
 from app.main import app
 from app.models import Base
@@ -83,6 +85,22 @@ def clean_tables(request):
             connection.execute(table.delete())
 
 
+@pytest.fixture(autouse=True)
+def fresh_process_state():
+    """Rate limits and sent mail belong to one test."""
+    limits.get_limiter.cache_clear()
+    mail.outbox.clear()
+
+
+def emailed_token(address: str, path: str) -> str:
+    """The secret in the latest link to `path` that was sent to an address."""
+    for message in reversed(mail.outbox):
+        found = re.search(rf"{path}#token=([\w-]+)", message.get_content())
+        if message["To"] == address and found:
+            return found[1]
+    raise AssertionError(f"no {path} link was sent to {address}")
+
+
 @pytest.fixture
 def db(database):
     with Session(get_engine()) as session:
@@ -102,12 +120,21 @@ def client(make_client):
 
 @pytest.fixture
 def register():
-    def _register(client: TestClient, email: str = "ada@example.com", name: str = "Ada") -> dict:
+    def _register(
+        client: TestClient, email: str = "ada@example.com", name: str = "Ada", verify: bool = True
+    ) -> dict:
         response = client.post(
             "/api/v1/auth/register", json={"email": email, "name": name, "password": PASSWORD}
         )
         assert response.status_code == 201, response.text
-        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+        headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+        if verify:
+            token = emailed_token(email.lower(), "/verify-email")
+            confirmed = client.post(
+                "/api/v1/auth/verify-email", json={"token": token}, headers=headers
+            )
+            assert confirmed.status_code == 200, confirmed.text
+        return headers
 
     return _register
 

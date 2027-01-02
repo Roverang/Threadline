@@ -1,24 +1,35 @@
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Cookie, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from app import demo, google, sessions
-from app.accounts import create_user
+from app import demo, google, limits, mail, sessions
+from app.accounts import RESET, VERIFY, consume_token, create_user, issue_token
 from app.config import get_settings
 from app.db import Db
-from app.deps import CurrentUser
-from app.models import OAuthAccount, User
-from app.schemas import AuthOut, LoginIn, ProvidersOut, RegisterIn, UserOut
+from app.deps import CurrentUser, Network, enforce
+from app.models import EmailToken, OAuthAccount, User
+from app.schemas import (
+    AuthOut,
+    ForgotPasswordIn,
+    LoginIn,
+    ProvidersOut,
+    RegisterIn,
+    ResetPasswordIn,
+    TokenIn,
+    UserOut,
+)
 from app.security import (
     create_access_token,
     hash_password,
     new_secret,
+    pseudonym,
     read_token,
     sign_token,
     verify_password,
@@ -34,9 +45,9 @@ OAUTH_LIFETIME = timedelta(minutes=10)
 SessionCookie = Annotated[str | None, Cookie(alias=sessions.COOKIE_NAME)]
 
 
-def _auth_out(user: User) -> AuthOut:
+def _auth_out(user: User, session_id: UUID | None) -> AuthOut:
     return AuthOut(
-        access_token=create_access_token(user.id),
+        access_token=create_access_token(user.id, session_id),
         expires_in=get_settings().access_token_minutes * 60,
         user=UserOut.model_validate(user),
         demo=get_settings().demo_mode,
@@ -47,11 +58,14 @@ def _sign_in(db: Db, response: Response, user: User) -> AuthOut:
     session, cookie = sessions.start(db, user.id)
     db.commit()
     sessions.set_cookie(response, session, cookie)
-    return _auth_out(user)
+    return _auth_out(user, session.id)
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, response: Response, db: Db) -> AuthOut:
+def register(
+    body: RegisterIn, response: Response, db: Db, network: Network, later: BackgroundTasks
+) -> AuthOut:
+    enforce(limits.for_registration, network)
     try:
         user = create_user(
             db, email=body.email, name=body.name, password_hash=hash_password(body.password)
@@ -61,11 +75,16 @@ def register(body: RegisterIn, response: Response, db: Db) -> AuthOut:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "An account with this email already exists"
         ) from None
-    return _sign_in(db, response, user)
+    token = issue_token(db, user.id, VERIFY)
+    result = _sign_in(db, response, user)
+    later.add_task(mail.send_verification, user.email, token)
+    return result
 
 
 @router.post("/login")
-def login(body: LoginIn, response: Response, db: Db) -> AuthOut:
+def login(body: LoginIn, response: Response, db: Db, network: Network) -> AuthOut:
+    # Before the password is checked, so that guessing is limited and so is the hashing it costs.
+    enforce(limits.for_sign_in, pseudonym("account", body.email), network)
     user = db.scalar(select(User).where(User.email == body.email))
     if not verify_password(user.password_hash if user else None, body.password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
@@ -81,7 +100,7 @@ def refresh(response: Response, db: Db, cookie: SessionCookie = None) -> AuthOut
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "The demonstration is being set up."
             )
-        return _auth_out(visitor)
+        return _auth_out(visitor, None)
     try:
         session, value = sessions.rotate(db, cookie)
     except sessions.RefreshConflict:
@@ -89,13 +108,75 @@ def refresh(response: Response, db: Db, cookie: SessionCookie = None) -> AuthOut
     except sessions.InvalidSession:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired") from None
     sessions.set_cookie(response, session, value)
-    return _auth_out(db.get_one(User, session.user_id))
+    return _auth_out(db.get_one(User, session.user_id), session.id)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response, db: Db, cookie: SessionCookie = None) -> None:
     sessions.revoke(db, cookie)
     sessions.clear_cookie(response)
+
+
+@router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all(user: CurrentUser, response: Response, db: Db) -> None:
+    sessions.revoke_all(db, user.id)
+    db.commit()
+    sessions.clear_cookie(response)
+
+
+@router.post("/verify-email")
+def verify_email(body: TokenIn, user: CurrentUser, db: Db) -> UserOut:
+    """Needs the link and a signed-in session of the same account. Opening a link is then not
+    enough to confirm an address that somebody else registered."""
+    if not user.email_verified:
+        if consume_token(db, body.token, VERIFY, user_id=user.id) is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "This link has expired, was already used, or belongs to another account.",
+            )
+        user.email_verified_at = datetime.now(UTC)
+        db.commit()
+    return UserOut.model_validate(user)
+
+
+@router.post("/verify-email/resend", status_code=status.HTTP_202_ACCEPTED)
+def resend_verification(user: CurrentUser, db: Db, later: BackgroundTasks) -> None:
+    if user.email_verified:
+        return
+    enforce(limits.for_verification_email, str(user.id))
+    token = issue_token(db, user.id, VERIFY)
+    db.commit()
+    later.add_task(mail.send_verification, user.email, token)
+
+
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(
+    body: ForgotPasswordIn, db: Db, network: Network, later: BackgroundTasks
+) -> None:
+    """Answers the same whether or not the account exists, and sends after answering."""
+    enforce(limits.for_reset_request, pseudonym("account", body.email), network)
+    user = db.scalar(select(User).where(User.email == body.email))
+    if user is not None:
+        token = issue_token(db, user.id, RESET)
+        db.commit()
+        later.add_task(mail.send_password_reset, user.email, token)
+
+
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(body: ResetPasswordIn, db: Db, network: Network) -> None:
+    enforce(limits.for_reset, network)
+    user_id = consume_token(db, body.token, RESET)
+    if user_id is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "This link has expired or was already used."
+        )
+    user = db.get_one(User, user_id)
+    user.password_hash = hash_password(body.password)
+    # Receiving the link proves the address, and whoever else was signed in is signed out.
+    user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+    sessions.revoke_all(db, user.id)
+    db.execute(delete(EmailToken).where(EmailToken.user_id == user.id))
+    db.commit()
 
 
 @router.get("/me")
@@ -163,10 +244,12 @@ def google_callback(
     if account:
         user = db.get_one(User, account.user_id)
     else:
-        # An existing password account is never linked by email alone. Its email is unverified,
-        # so whoever registered it could otherwise keep access to the Google user's account.
+        # An existing password account is never linked by email alone. Its email may be
+        # unverified, so whoever registered it could otherwise keep access to this account.
         try:
-            user = create_user(db, email=profile.email, name=profile.name, password_hash=None)
+            user = create_user(
+                db, email=profile.email, name=profile.name, password_hash=None, verified=True
+            )
             db.add(OAuthAccount(provider="google", subject=profile.subject, user_id=user.id))
             db.flush()
         except IntegrityError:

@@ -98,6 +98,11 @@ jobs:
           api=http://localhost:8000/api/v1
           token=$(curl -fsS "$api/auth/register" --json '{"email":"ci@example.com","name":"CI","password":"correct horse battery"}' | jq -r .access_token)
           auth="Authorization: Bearer $token"
+          # The console email backend writes the link to the log. Until it is used, nothing works.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/workspaces")" = 403
+          sleep 1
+          link=$(docker compose --profile full logs api | grep -o 'verify-email#token=[A-Za-z0-9_-]*' | head -n 1)
+          curl -fsS -H "$auth" "$api/auth/verify-email" --json "{\"token\":\"${link#*=}\"}"
           workspace=$(curl -fsS -H "$auth" "$api/workspaces" | jq -r '.[0].id')
           documents="$api/workspaces/$workspace/documents"
           id=$(curl -fsS -H "$auth" --data-binary @README.md "$documents?filename=README.md" | jq -r .id)

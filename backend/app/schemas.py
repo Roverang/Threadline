@@ -21,10 +21,27 @@ Name = Annotated[
 ]
 
 
+NewPassword = Annotated[str, Field(min_length=12, max_length=128)]
+Token = Annotated[str, Field(min_length=1, max_length=100)]
+
+
 class RegisterIn(BaseModel):
     email: Email
     name: Name
-    password: str = Field(min_length=12, max_length=128)
+    password: NewPassword
+
+
+class TokenIn(BaseModel):
+    token: Token
+
+
+class ForgotPasswordIn(BaseModel):
+    email: Email
+
+
+class ResetPasswordIn(BaseModel):
+    token: Token
+    password: NewPassword
 
 
 class LoginIn(BaseModel):
@@ -38,6 +55,7 @@ class UserOut(BaseModel):
     id: UUID
     email: str
     name: str
+    email_verified: bool
 
 
 class AuthOut(BaseModel):

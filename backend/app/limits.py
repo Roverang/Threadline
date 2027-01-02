@@ -1,4 +1,4 @@
-"""Per-user rate limits, to protect the metered provider from any single account."""
+"""Rate limits: on metered provider calls, and on guessing passwords and sending email."""
 
 import math
 import threading
@@ -93,6 +93,37 @@ def for_searches(subject: str) -> int:
     return get_limiter().hit(f"searches:{subject}", limits) or _shared(
         "searches", settings.demo_searches_per_day
     )
+
+
+def for_sign_in(account: str, network: str) -> int:
+    """Narrowest first, so one network cannot use up an account's allowance for everyone."""
+    settings = get_settings()
+    limiter = get_limiter()
+    return (
+        limiter.hit(f"login-network:{network}", {900: settings.logins_per_network})
+        or limiter.hit(f"login:{account}:{network}", {900: settings.logins_per_account_and_network})
+        or limiter.hit(f"login-account:{account}", {3600: settings.logins_per_account_per_hour})
+    )
+
+
+def for_registration(network: str) -> int:
+    return get_limiter().hit(f"register:{network}", {3600: get_settings().registrations_per_hour})
+
+
+def for_reset_request(account: str, network: str) -> int:
+    """Applies alike to known and unknown addresses, so a refusal reveals nothing."""
+    limiter = get_limiter()
+    return limiter.hit(f"forgot-network:{network}", {3600: 20}) or limiter.hit(
+        f"forgot:{account}", {3600: 3}
+    )
+
+
+def for_reset(network: str) -> int:
+    return get_limiter().hit(f"reset:{network}", {3600: 20})
+
+
+def for_verification_email(user_id: str) -> int:
+    return get_limiter().hit(f"verification:{user_id}", {3600: 3})
 
 
 def for_requests(subject: str) -> int:

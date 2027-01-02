@@ -101,7 +101,10 @@ def test_bad_access_tokens_are_rejected(client, register, db):
     def status(token):
         return client.get(f"{AUTH}/me", headers={"Authorization": f"Bearer {token}"}).status_code
 
-    assert status(jwt.encode(_token(sub=sub), secret, "HS256")) == 200  # control
+    sid = str(db.scalar(select(AuthSession.id)))
+    assert status(jwt.encode(_token(sub=sub, sid=sid), secret, "HS256")) == 200  # control
+    assert status(jwt.encode(_token(sub=sub), secret, "HS256")) == 401  # bound to no session
+    assert status(jwt.encode(_token(sub=sub, sid="x"), secret, "HS256")) == 401
     assert status(jwt.encode(_token(sub=sub), "x" * 32, "HS256")) == 401
     assert status(jwt.encode(_token(sub=sub, exp=past), secret, "HS256")) == 401
     assert status(jwt.encode(_token(sub=sub, aud="threadline-oauth"), secret, "HS256")) == 401

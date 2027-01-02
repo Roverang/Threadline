@@ -8,6 +8,7 @@ Visitors are signed in without credentials, so this must never share a database 
 import hashlib
 import logging
 import time
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -81,6 +82,9 @@ def seed(db: Session) -> None:
         db.flush()
         db.add(Membership(workspace_id=WORKSPACE_ID, user_id=USER_ID, role=Role.MEMBER))
         db.commit()
+    account = db.get_one(User, USER_ID)
+    account.email_verified_at = account.email_verified_at or datetime.now(UTC)
+    db.commit()
 
     files = _files()
     existing = {document.id: document for document in db.scalars(select(Document))}

@@ -19,6 +19,22 @@ class Settings(BaseSettings):
     access_token_minutes: int = Field(default=15, ge=1, le=60)
     session_days: int = Field(default=30, ge=1, le=90)
 
+    # Verification, password reset and invitation messages: see app.mail.
+    email_backend: Literal["console", "memory", "smtp"] = "console"
+    email_from: str = "Threadline <no-reply@localhost>"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+
+    # Sign-in attempts, successful or not. The per-network limits assume that the visitor's
+    # address is known: see client_ip_header.
+    logins_per_account_and_network: int = Field(default=10, ge=1)  # per 15 minutes
+    logins_per_network: int = Field(default=100, ge=1)  # per 15 minutes
+    logins_per_account_per_hour: int = Field(default=100, ge=1)  # from all networks together
+    registrations_per_hour: int = Field(default=20, ge=1)  # per network
+
     # Uploads are read by both the API and the worker, so both need the same storage settings.
     storage_backend: Literal["local", "s3"] = "local"
     storage_dir: Path = Path(".data/uploads")
@@ -111,6 +127,21 @@ class Settings(BaseSettings):
             )
         if self.chunk_overlap >= self.chunk_characters / 2:
             raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_CHARACTERS")
+        return self
+
+    @model_validator(mode="after")
+    def email_is_configured(self) -> "Settings":
+        # The demonstration sends no email.
+        if self.email_backend == "console" and self.secure_cookies and not self.demo_mode:
+            raise ValueError(
+                "set EMAIL_BACKEND=smtp: the console backend writes account links to the log"
+            )
+        if self.email_backend == "smtp" and not self.smtp_host:
+            raise ValueError("SMTP_HOST is required when EMAIL_BACKEND=smtp")
+        if (self.smtp_username is None) != (self.smtp_password is None):
+            raise ValueError("set both SMTP_USERNAME and SMTP_PASSWORD, or neither")
+        if self.smtp_username and self.smtp_security == "none":
+            raise ValueError("SMTP_SECURITY=none would send the SMTP password unencrypted")
         return self
 
     @property

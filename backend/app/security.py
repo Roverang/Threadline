@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -62,14 +63,29 @@ def read_token(token: str, *, audience: str) -> dict | None:
         return None
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(user_id: UUID, session_id: UUID | None) -> str:
+    """Bound to a sign-in session, so ending the session ends the token. Only demonstration
+    visitors, who have no session, get a token without one."""
+    claims = {"sub": str(user_id)}
+    if session_id is not None:
+        claims["sid"] = str(session_id)
     lifetime = timedelta(minutes=get_settings().access_token_minutes)
-    return sign_token({"sub": str(user_id)}, audience=ACCESS_AUDIENCE, lifetime=lifetime)
+    return sign_token(claims, audience=ACCESS_AUDIENCE, lifetime=lifetime)
 
 
-def read_access_token(token: str) -> UUID | None:
+def read_access_token(token: str) -> tuple[UUID, UUID | None] | None:
+    """The user and session a token was issued to."""
     claims = read_token(token, audience=ACCESS_AUDIENCE)
     try:
-        return UUID(claims["sub"]) if claims else None
-    except (KeyError, ValueError):
+        if not claims:
+            return None
+        session_id = UUID(claims["sid"]) if "sid" in claims else None
+        return UUID(claims["sub"]), session_id
+    except (KeyError, ValueError, TypeError, AttributeError):
         return None
+
+
+def pseudonym(kind: str, value: str) -> str:
+    """Names a person or network in rate limit keys without storing the address itself."""
+    key = get_settings().jwt_secret.get_secret_value().encode()
+    return hmac.new(key, f"{kind}:{value}".encode(), "sha256").hexdigest()[:32]

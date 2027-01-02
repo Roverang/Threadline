@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.accounts import create_workspace
 from app.db import Db
-from app.deps import CurrentMembership, CurrentUser
+from app.deps import CurrentMembership, VerifiedUser
 from app.models import Membership, User, Workspace
 from app.schemas import MemberOut, WorkspaceIn, WorkspaceOut
 
@@ -17,7 +17,7 @@ def _out(workspace: Workspace, role: str) -> WorkspaceOut:
 
 
 @router.get("")
-def list_workspaces(user: CurrentUser, db: Db) -> list[WorkspaceOut]:
+def list_workspaces(user: VerifiedUser, db: Db) -> list[WorkspaceOut]:
     rows = db.execute(
         select(Workspace, Membership.role)
         .join(Membership, Membership.workspace_id == Workspace.id)
@@ -28,7 +28,7 @@ def list_workspaces(user: CurrentUser, db: Db) -> list[WorkspaceOut]:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def add_workspace(body: WorkspaceIn, user: CurrentUser, db: Db) -> WorkspaceOut:
+def add_workspace(body: WorkspaceIn, user: VerifiedUser, db: Db) -> WorkspaceOut:
     workspace = create_workspace(db, user, body.name)
     db.commit()
     return _out(workspace, "owner")

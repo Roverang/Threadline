@@ -10,7 +10,7 @@ from hmac import compare_digest
 from uuid import UUID
 
 from fastapi import Response
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -31,6 +31,11 @@ class RefreshConflict(Exception):
 
 
 def start(db: Session, user_id: UUID) -> tuple[AuthSession, str]:
+    db.execute(
+        delete(AuthSession).where(
+            AuthSession.user_id == user_id, AuthSession.expires_at <= datetime.now(UTC)
+        )
+    )
     secret = new_secret()
     session = AuthSession(
         user_id=user_id,
@@ -86,6 +91,15 @@ def revoke(db: Session, cookie: str | None) -> None:
     if presented in (session.current_hash, session.previous_hash):
         session.revoked_at = datetime.now(UTC)
         db.commit()
+
+
+def revoke_all(db: Session, user_id: UUID) -> None:
+    """Sign the user out everywhere. The caller commits."""
+    db.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
 
 
 def set_cookie(response: Response, session: AuthSession, value: str) -> None:
