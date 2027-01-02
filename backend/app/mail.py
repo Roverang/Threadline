@@ -68,6 +68,17 @@ def send_verification(to: str, token: str) -> None:
     )
 
 
+def send_invitation(to: str, inviter: str, workspace: str, token: str) -> None:
+    send(
+        to,
+        "You are invited to a Threadline workspace",
+        f"{inviter} invites you to the workspace “{workspace}”. To accept, sign in or create "
+        "an account with this email address:\n\n"
+        f"{link('/invite', token)}\n\n"
+        "The link works for seven days. If you were not expecting it, ignore this.",
+    )
+
+
 def send_password_reset(to: str, token: str) -> None:
     send(
         to,

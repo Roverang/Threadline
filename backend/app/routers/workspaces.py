@@ -4,8 +4,8 @@ from sqlalchemy import select
 from app.accounts import create_workspace
 from app.db import Db
 from app.deps import CurrentMembership, VerifiedUser
-from app.models import Membership, User, Workspace
-from app.schemas import MemberOut, WorkspaceIn, WorkspaceOut
+from app.models import Membership, Workspace
+from app.schemas import WorkspaceIn, WorkspaceOut
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -37,17 +37,3 @@ def add_workspace(body: WorkspaceIn, user: VerifiedUser, db: Db) -> WorkspaceOut
 @router.get("/{workspace_id}")
 def get_workspace(membership: CurrentMembership, db: Db) -> WorkspaceOut:
     return _out(db.get_one(Workspace, membership.workspace_id), membership.role)
-
-
-@router.get("/{workspace_id}/members")
-def list_members(membership: CurrentMembership, db: Db) -> list[MemberOut]:
-    rows = db.execute(
-        select(User, Membership.role)
-        .join(Membership, Membership.user_id == User.id)
-        .where(Membership.workspace_id == membership.workspace_id)
-        .order_by(User.name, User.id)
-    )
-    return [
-        MemberOut(user_id=user.id, name=user.name, email=user.email, role=role)
-        for user, role in rows
-    ]

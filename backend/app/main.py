@@ -2,7 +2,7 @@ from fastapi import Depends, FastAPI
 
 from app.config import get_settings
 from app.deps import demo_guard
-from app.routers import answers, auth, documents, health, search, workspaces
+from app.routers import answers, auth, documents, health, members, search, workspaces
 
 settings = get_settings()  # fail at startup, not on the first request, if configuration is missing
 
@@ -13,5 +13,8 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None if settings.demo_mode else "/api/openapi.json",
 )
-for module in (health, auth, workspaces, documents, search, answers):
-    app.include_router(module.router, prefix="/api/v1", dependencies=[Depends(demo_guard)])
+routers = [
+    module.router for module in (health, auth, workspaces, members, documents, search, answers)
+]
+for router in (*routers, members.invitations):
+    app.include_router(router, prefix="/api/v1", dependencies=[Depends(demo_guard)])

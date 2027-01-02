@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
@@ -84,6 +84,31 @@ class WorkspaceOut(BaseModel):
 class MemberOut(BaseModel):
     user_id: UUID
     name: str
+    email: str
+    role: Role
+
+
+class RoleIn(BaseModel):
+    role: Role
+
+
+class InvitationIn(BaseModel):
+    email: Email
+    # Ownership is given to members, not offered to addresses.
+    role: Literal[Role.ADMIN, Role.MEMBER] = Role.MEMBER
+
+
+class InvitationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    role: Role
+    expires_at: datetime
+
+
+class InvitationPreview(BaseModel):
+    workspace_name: str
     email: str
     role: Role
 
