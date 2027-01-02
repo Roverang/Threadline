@@ -11,10 +11,10 @@ and reads roles again, so simultaneous changes cannot both rest on what was true
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Invitation, Membership, Role, User, Workspace
+from app.models import Document, Invitation, Membership, Role, User, Workspace
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -73,5 +73,12 @@ def remove(db: Session, actor: Membership, target: Membership) -> None:
             Invitation.workspace_id == target.workspace_id,
             or_(Invitation.invited_by == target.user_id, Invitation.email == email),
         )
+    )
+    # Their documents stay, but no longer count as theirs: rejoining restores no access.
+    # Grants to them are removed by the database along with the membership.
+    db.execute(
+        update(Document)
+        .where(Document.workspace_id == target.workspace_id, Document.uploaded_by == target.user_id)
+        .values(uploaded_by=None, updated_at=Document.updated_at)
     )
     db.delete(target)

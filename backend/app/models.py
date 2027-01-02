@@ -139,15 +139,26 @@ class DocumentStatus(StrEnum):
     FAILED = "failed"
 
 
+class Visibility(StrEnum):
+    WORKSPACE = "workspace"  # every member
+    RESTRICTED = "restricted"  # the uploader, named members, owners and admins
+
+
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "content_hash", name="uq_documents_workspace_content"),
+        UniqueConstraint(
+            "workspace_id",
+            "content_hash",
+            "uploaded_by",
+            name="uq_documents_workspace_content_uploader",
+        ),
         # Lets chunks reference both columns, so a chunk cannot name the wrong workspace.
         UniqueConstraint("id", "workspace_id", name="uq_documents_id_workspace"),
         Index("ix_documents_workspace_created", "workspace_id", "created_at"),
         CheckConstraint("status IN ('queued', 'processing', 'ready', 'failed')", name="status"),
         CheckConstraint("kind IN ('pdf', 'docx', 'md', 'txt')", name="kind"),
+        CheckConstraint("visibility IN ('workspace', 'restricted')", name="visibility"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -156,6 +167,10 @@ class Document(Base):
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     filename: Mapped[str] = mapped_column(String(255))  # for display only, never used as a path
+    # Who may read it: see app.access.
+    visibility: Mapped[str] = mapped_column(
+        String(16), default=Visibility.WORKSPACE, server_default=Visibility.WORKSPACE
+    )
     kind: Mapped[str] = mapped_column(String(8))
     size_bytes: Mapped[int]
     content_hash: Mapped[str] = mapped_column(String(64))  # SHA-256 of the uploaded bytes
@@ -174,6 +189,31 @@ class Document(Base):
     def storage_key(self) -> str:
         """Built only from server-generated ids, so uploads cannot influence the path."""
         return f"{self.workspace_id}/{self.id}"
+
+
+class DocumentGrant(Base):
+    """A member a restricted document is shared with."""
+
+    __tablename__ = "document_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "workspace_id"],
+            ["documents.id", "documents.workspace_id"],
+            ondelete="CASCADE",
+            name="fk_document_grants_document",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+            name="fk_document_grants_membership",
+        ),
+        Index("ix_document_grants_member", "workspace_id", "user_id"),
+    )
+
+    document_id: Mapped[UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[UUID]
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
 
 
 class Chunk(Base):

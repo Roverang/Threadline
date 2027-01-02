@@ -10,15 +10,23 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, update
 
+from app import members
+from app.access import readable
 from app.config import get_settings
 from app.db import Db
 from app.deps import CurrentMembership
 from app.extraction import InvalidFile, clean_filename, detect_kind
-from app.models import Document, DocumentStatus, Membership, Role
-from app.schemas import DocumentOut, DocumentPage
+from app.models import (
+    Document,
+    DocumentGrant,
+    DocumentStatus,
+    Membership,
+    Role,
+    Visibility,
+)
+from app.schemas import AccessIn, AccessOut, DocumentOut, DocumentPage
 from app.storage import StorageError, get_storage, temporary_file
 from app.worker import enqueue
 
@@ -86,7 +94,8 @@ def _can_retry(document: Document) -> bool:
     )
 
 
-def _can_delete(document: Document, membership: Membership) -> bool:
+def _can_manage(document: Document, membership: Membership) -> bool:
+    """Whether the member may delete it and decide who reads it."""
     if get_settings().demo_mode:
         return False
     return membership.role != Role.MEMBER or document.uploaded_by == membership.user_id
@@ -102,7 +111,9 @@ def _out(document: Document, membership: Membership) -> DocumentOut:
         error=document.error,
         character_count=document.character_count,
         can_retry=_can_retry(document),
-        can_delete=_can_delete(document, membership),
+        visibility=document.visibility,
+        can_delete=_can_manage(document, membership),
+        can_share=_can_manage(document, membership),
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -116,11 +127,16 @@ def _schedule(db: Db, document: Document) -> None:
     db.refresh(document)
 
 
-def _duplicate(db: Db, workspace_id: UUID, content_hash: str) -> HTTPException | None:
+def _duplicate(db: Db, membership: Membership, content_hash: str) -> HTTPException | None:
+    """Looks only at documents the uploader can read, so that a refusal reveals nothing."""
     filename = db.scalar(
-        select(Document.filename).where(
-            Document.workspace_id == workspace_id, Document.content_hash == content_hash
+        select(Document.filename)
+        .where(
+            Document.workspace_id == membership.workspace_id,
+            Document.content_hash == content_hash,
+            readable(membership.user_id),
         )
+        .limit(1)
     )
     if filename is None:
         return None
@@ -135,6 +151,8 @@ def upload_document(
     upload: Annotated[Upload, Depends(receive_upload)],
     membership: CurrentMembership,
     db: Db,
+    # Set with the upload, so a confidential file is never visible to all, even briefly.
+    visibility: Visibility = Visibility.WORKSPACE,
 ) -> DocumentOut:
     if upload.size == 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty.")
@@ -144,7 +162,7 @@ def upload_document(
     except InvalidFile as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
-    if duplicate := _duplicate(db, membership.workspace_id, upload.content_hash):
+    if duplicate := _duplicate(db, membership, upload.content_hash):
         raise duplicate
 
     document = Document(
@@ -152,6 +170,7 @@ def upload_document(
         workspace_id=membership.workspace_id,
         uploaded_by=membership.user_id,
         filename=name,
+        visibility=visibility,
         kind=kind,
         size_bytes=upload.size,
         content_hash=upload.content_hash,
@@ -165,19 +184,27 @@ def upload_document(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The file could not be stored. Try again."
         ) from None
     try:
-        db.add(document)
-        db.commit()
-    except Exception as error:
+        _record(db, membership, document)
+    except Exception:
         db.rollback()
         _discard(key)
-        # The same file may have been uploaded twice at once; the constraint settles it.
-        if isinstance(error, IntegrityError) and (
-            duplicate := _duplicate(db, membership.workspace_id, upload.content_hash)
-        ):
-            raise duplicate from None
         raise
     _schedule(db, document)
     return _out(document, membership)
+
+
+def _record(db: Db, membership: Membership, document: Document) -> None:
+    """Add the document, one upload to a workspace at a time.
+
+    Storing took a while: the uploader may have been removed, or the same file added.
+    """
+    members.lock(db, membership.workspace_id)
+    if members.find(db, membership.workspace_id, membership.user_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+    if duplicate := _duplicate(db, membership, document.content_hash):
+        raise duplicate
+    db.add(document)
+    db.commit()
 
 
 def _discard(key: str) -> None:
@@ -194,24 +221,27 @@ def list_documents(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> DocumentPage:
-    mine = Document.workspace_id == membership.workspace_id
+    mine = (Document.workspace_id == membership.workspace_id, readable(membership.user_id))
     documents = db.scalars(
         select(Document)
-        .where(mine)
+        .where(*mine)
         .order_by(Document.created_at.desc(), Document.id)
         .limit(limit)
         .offset(offset)
     )
     return DocumentPage(
         items=[_out(document, membership) for document in documents],
-        total=db.scalar(select(func.count()).select_from(Document).where(mine)),
+        total=db.scalar(select(func.count()).select_from(Document).where(*mine)),
         max_upload_bytes=get_settings().max_upload_bytes,
     )
 
 
 def _get(db: Db, membership: Membership, document_id: UUID, *, lock: bool = False) -> Document:
+    """The document, if the member may read it. One they may not does not exist to them."""
     query = select(Document).where(
-        Document.id == document_id, Document.workspace_id == membership.workspace_id
+        Document.id == document_id,
+        Document.workspace_id == membership.workspace_id,
+        readable(membership.user_id),
     )
     document = db.scalar(query.with_for_update() if lock else query)
     if document is None:
@@ -274,7 +304,7 @@ def retry_document(document_id: UUID, membership: CurrentMembership, db: Db) -> 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(document_id: UUID, membership: CurrentMembership, db: Db) -> None:
     document = _get(db, membership, document_id, lock=True)
-    if not _can_delete(document, membership):
+    if not _can_manage(document, membership):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only the uploader or a workspace admin can delete this."
         )
@@ -289,3 +319,62 @@ def delete_document(document_id: UUID, membership: CurrentMembership, db: Db) ->
         ) from None
     db.delete(document)
     db.commit()
+
+
+def _managed(db: Db, membership: Membership, document_id: UUID, *, lock: bool) -> Document:
+    document = _get(db, membership, document_id, lock=lock)
+    if not _can_manage(document, membership):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only the uploader or a workspace admin can share this."
+        )
+    return document
+
+
+def _access(db: Db, document: Document) -> AccessOut:
+    grants = db.scalars(
+        select(DocumentGrant.user_id)
+        .where(DocumentGrant.document_id == document.id)
+        .order_by(DocumentGrant.user_id)
+    )
+    return AccessOut(visibility=document.visibility, user_ids=grants.all())
+
+
+@router.get("/{document_id}/access")
+def get_access(document_id: UUID, membership: CurrentMembership, db: Db) -> AccessOut:
+    return _access(db, _managed(db, membership, document_id, lock=False))
+
+
+@router.put("/{document_id}/access")
+def set_access(
+    document_id: UUID, body: AccessIn, membership: CurrentMembership, db: Db
+) -> AccessOut:
+    # Membership cannot change while the grants are written.
+    members.lock(db, membership.workspace_id)
+    current = members.find(db, membership.workspace_id, membership.user_id)
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+    document = _managed(db, current, document_id, lock=True)
+
+    wanted = set(body.user_ids) if body.visibility == Visibility.RESTRICTED else set()
+    found = select(func.count()).where(
+        Membership.workspace_id == document.workspace_id, Membership.user_id.in_(wanted)
+    )
+    if db.scalar(found) != len(wanted):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Documents can only be shared with members of this workspace.",
+        )
+    db.execute(
+        update(Document)
+        .where(Document.id == document.id)
+        # Unchanged, as it says when processing last made progress.
+        .values(visibility=body.visibility, updated_at=Document.updated_at)
+    )
+    db.execute(delete(DocumentGrant).where(DocumentGrant.document_id == document.id))
+    db.add_all(
+        DocumentGrant(document_id=document.id, workspace_id=document.workspace_id, user_id=user_id)
+        for user_id in wanted
+    )
+    db.commit()
+    db.refresh(document)
+    return _access(db, document)

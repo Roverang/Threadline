@@ -19,7 +19,9 @@ def search_documents(
 ) -> SearchOut:
     enforce(limits.for_searches, subject)
     try:
-        hits = search.search(db, membership.workspace_id, body.query, body.limit)
+        hits = search.search(
+            db, membership.workspace_id, membership.user_id, body.query, body.limit
+        )
     except (ProviderUnavailable, ProviderRejected):
         logger.exception("Could not embed a search query")
         raise HTTPException(

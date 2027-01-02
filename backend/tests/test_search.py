@@ -345,7 +345,8 @@ def test_vector_index_finds_a_small_workspace_among_large_ones(ada, db):
     workspace_id = UUID(workspace_of(ada))
     real_commit = db.commit
     db.commit = lambda: (real_commit(), only_vector_index(db))
-    hits = search.search(db, workspace_id, "budget", 5)
+    user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace_id))
+    hits = search.search(db, workspace_id, user_id, "budget", 5)
     assert [hit.filename for hit in hits] == ["mine.txt"]
 
 

@@ -20,7 +20,14 @@ def answer_question(
     enforce(limits.for_answers, subject)
     history = [Turn(turn.question, turn.answer) for turn in body.history]
     try:
-        answer = answers.answer(db, membership.workspace_id, body.question, history)
+        answer = answers.answer(
+            db, membership.workspace_id, membership.user_id, body.question, history
+        )
+    except answers.AccessChanged:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The documents you can see changed while the answer was written. Ask again.",
+        ) from None
     except AnswerBlocked:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

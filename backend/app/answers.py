@@ -4,11 +4,14 @@ import unicodedata
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import embeddings, generation
+from app.access import readable
 from app.config import get_settings
 from app.generation import Draft, Source, Turn
+from app.models import Document
 from app.search import Hit, search
 
 CANDIDATES = 12
@@ -41,19 +44,37 @@ class Answer:
     omitted: int = 0  # statements dropped because no citation could be confirmed
 
 
-def answer(db: Session, workspace_id: UUID, question: str, history: list[Turn]) -> Answer:
+class AccessChanged(Exception):
+    """A document shown to the model is no longer readable by the person asking."""
+
+
+def answer(
+    db: Session, workspace_id: UUID, user_id: UUID, question: str, history: list[Turn]
+) -> Answer:
     history = fit_history(history)
-    hits = _retrieve(db, workspace_id, question, history)
+    hits = _retrieve(db, workspace_id, user_id, question, history)
     db.commit()  # no open transaction while waiting for the provider
     used = sum(estimate_tokens(turn.question + turn.answer) for turn in history)
     hits = fit_budget(hits, get_settings().answer_context_tokens - used)
     if not hits:
         return Answer()
     sources = [Source(hit.filename, hit.page, hit.text) for hit in hits]
-    return verify(generation.get_generator().draft(question, history, sources), hits)
+    draft = generation.get_generator().draft(question, history, sources)
+    _still_readable(db, user_id, {hit.document_id for hit in hits})
+    return verify(draft, hits)
 
 
-def _retrieve(db: Session, workspace_id: UUID, question: str, history: list[Turn]) -> list[Hit]:
+def _still_readable(db: Session, user_id: UUID, documents: set[UUID]) -> None:
+    """Writing an answer takes seconds, in which access can be withdrawn or a document deleted.
+    The whole answer is then discarded, as any part of it may rest on that document."""
+    count = select(func.count()).select_from(Document)
+    if db.scalar(count.where(Document.id.in_(documents), readable(user_id))) != len(documents):
+        raise AccessChanged
+
+
+def _retrieve(
+    db: Session, workspace_id: UUID, user_id: UUID, question: str, history: list[Turn]
+) -> list[Hit]:
     queries = [question]
     if history:
         # "And for contractors?" finds nothing by itself. The plain question is searched as
@@ -61,7 +82,7 @@ def _retrieve(db: Session, workspace_id: UUID, question: str, history: list[Turn
         queries.append(f"{history[-1].question}\n{question}")
     best: dict[tuple[UUID, int], Hit] = {}
     for query in queries:
-        for hit in search(db, workspace_id, query, CANDIDATES):
+        for hit in search(db, workspace_id, user_id, query, CANDIDATES):
             key = (hit.document_id, hit.position)
             if key not in best or hit.score > best[key].score:
                 best[key] = hit

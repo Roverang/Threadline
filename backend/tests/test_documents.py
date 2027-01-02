@@ -124,7 +124,7 @@ def test_duplicates_are_rejected_by_content(ada, url):
 
 
 def test_simultaneous_duplicates(ada, url, monkeypatch):
-    """Both requests pass the first check; the database constraint stops the second."""
+    """Both requests pass the first check; the second look, under a lock, stops one."""
     upload(ada, url, "original.txt", b"same")
     real, calls = documents._duplicate, []
 

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
-from app.models import DocumentStatus, Role
+from app.models import DocumentStatus, Role, Visibility
 
 
 def _printable(value: str) -> str:
@@ -121,10 +121,23 @@ class DocumentOut(BaseModel):
     status: DocumentStatus
     error: str | None
     character_count: int | None
+    visibility: Visibility
     can_retry: bool
     can_delete: bool
+    can_share: bool
     created_at: datetime
     updated_at: datetime
+
+
+class AccessIn(BaseModel):
+    visibility: Visibility
+    # Ignored unless restricted. Owners, admins and the uploader need no entry.
+    user_ids: list[UUID] = Field(default=[], max_length=500)
+
+
+class AccessOut(BaseModel):
+    visibility: Visibility
+    user_ids: list[UUID]
 
 
 class DocumentPage(BaseModel):

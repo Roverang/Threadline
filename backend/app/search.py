@@ -1,4 +1,4 @@
-"""Finds the passages of a workspace that are closest in meaning to a query."""
+"""Finds the readable passages of a workspace that are closest in meaning to a query."""
 
 import re
 from dataclasses import dataclass
@@ -9,6 +9,7 @@ from sqlalchemy import cast, exists, func, literal_column, select, text
 from sqlalchemy.orm import Session
 
 from app import embeddings
+from app.access import readable
 from app.models import Chunk, Document, DocumentStatus
 
 EXCERPT_LENGTH = 320
@@ -24,13 +25,14 @@ class Hit:
     score: float
 
 
-def search(db: Session, workspace_id: UUID, query: str, limit: int) -> list[Hit]:
+def search(db: Session, workspace_id: UUID, user_id: UUID, query: str, limit: int) -> list[Hit]:
     embedder = embeddings.get_embedder()
     searchable = (
         Chunk.workspace_id == workspace_id,
         Chunk.embedding_key == embedder.key,
         Document.workspace_id == workspace_id,
         Document.status == DocumentStatus.READY,
+        readable(user_id),
     )
     joined = Chunk.document_id == Document.id
     found = db.scalar(select(exists().where(joined, *searchable)))
