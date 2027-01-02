@@ -114,3 +114,59 @@ class FakeDrive(Fake):
         if file_id not in self.files:
             return reply({"error": {"errors": [{"reason": "notFound"}]}}, 404)
         return httpx.Response(200, content=self.files[file_id]["content"].encode())
+
+
+class FakeSlack(Fake):
+    def __init__(self) -> None:
+        super().__init__()
+        self.users: dict[str, dict] = {}
+        self.channels: dict[str, dict] = {}
+        self.messages: dict[str, list[dict]] = {}
+        self.replies: dict[tuple[str, str], list[dict]] = {}
+        self.revoked: list[str] = []
+        self.token_error: str | None = None
+
+    def add_user(self, user_id, email, **flags):
+        self.users[user_id] = {"id": user_id, "name": email.split("@")[0], **flags}
+        self.users[user_id]["profile"] = {"email": email}
+
+    def add_channel(self, channel_id, name, members, private=False):
+        self.channels[channel_id] = {"id": channel_id, "name": name, "is_private": private}
+        self.channels[channel_id] |= {"is_member": True, "members": members}
+        self.messages[channel_id] = []
+
+    def post(self, channel_id, user, text, ts, **extra):
+        message = {"user": user, "text": text, "ts": f"{ts:.6f}", **extra}
+        self.messages[channel_id].append(message)
+        return message
+
+    def handle(self, request, path):
+        method = path.removeprefix("/api/")
+        if method == "oauth.v2.access":
+            body = {"ok": True, "access_token": "slack-bot", "team": {"id": "T1", "name": "Fern"}}
+            scopes = "channels:read,channels:history,groups:read,groups:history,"
+            return reply(body | {"scope": scopes + "users:read,users:read.email"})
+        if method == "auth.revoke":
+            self.revoked.append(request.headers["authorization"].removeprefix("Bearer "))
+            return reply({"ok": True})
+        if self.token_error:
+            return reply({"ok": False, "error": self.token_error})
+        self.calls[method] += 1
+        params = request.url.params
+        channel = self.channels.get(params.get("channel"))
+        if method == "users.list":
+            return reply({"ok": True, "members": list(self.users.values())})
+        if method == "conversations.list":
+            shown = [{k: v for k, v in c.items() if k != "members"} for c in self.channels.values()]
+            return reply({"ok": True, "channels": shown})
+        if channel is None:
+            return reply({"ok": False, "error": "channel_not_found"})
+        if method == "conversations.members":
+            return reply({"ok": True, "members": channel["members"]})
+        if method == "conversations.history":
+            oldest, latest = float(params["oldest"]), float(params["latest"])
+            found = [m for m in self.messages[channel["id"]] if oldest <= float(m["ts"]) <= latest]
+            return reply({"ok": True, "messages": found[::-1]})
+        key = (channel["id"], params["ts"])
+        parent = next(m for m in self.messages[channel["id"]] if m["ts"] == params["ts"])
+        return reply({"ok": True, "messages": [parent, *self.replies.get(key, [])]})

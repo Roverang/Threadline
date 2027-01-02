@@ -5,8 +5,11 @@ import httpx
 from app.config import get_settings
 from app.connectors.base import Connector
 from app.connectors.google_drive import GoogleDrive
+from app.connectors.slack import Slack
 
-REGISTRY: dict[str, Connector] = {connector.provider: connector for connector in (GoogleDrive(),)}
+REGISTRY: dict[str, Connector] = {
+    connector.provider: connector for connector in (GoogleDrive(), Slack())
+}
 
 # Tests replace this to stand in for the providers.
 transport: httpx.BaseTransport | None = None

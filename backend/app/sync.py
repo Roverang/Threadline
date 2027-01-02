@@ -267,10 +267,17 @@ def _current(db: Session, connection_id: UUID, selection: list[str]) -> Connecti
 
 
 def _set_readers(db: Session, document_id: UUID, item: Item) -> None:
-    db.execute(delete(DocumentPrincipal).where(DocumentPrincipal.document_id == document_id))
+    wanted = {principal[:400]: expires for principal, expires in item.principals.items()}
+    mine = DocumentPrincipal.document_id == document_id
+    current = db.execute(
+        select(DocumentPrincipal.principal, DocumentPrincipal.expires_at).where(mine)
+    )
+    if dict(current.all()) == wanted:
+        return
+    db.execute(delete(DocumentPrincipal).where(mine))
     db.add_all(
-        DocumentPrincipal(document_id=document_id, principal=principal[:400], expires_at=expires)
-        for principal, expires in item.principals.items()
+        DocumentPrincipal(document_id=document_id, principal=principal, expires_at=expires)
+        for principal, expires in wanted.items()
     )
 
 
