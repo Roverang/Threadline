@@ -46,9 +46,17 @@ def search(db: Session, workspace_id: UUID, user_id: UUID, query: str, limit: in
     # its nearest candidates that happen to be in this one.
     db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
     db.execute(text("SET LOCAL hnsw.ef_search = 100"))
-    return [
-        Hit(**row) for row in db.execute(_nearest(vector, searchable, joined, limit)).mappings()
-    ]
+    # A file imported through two people's connections is two documents for whoever may read
+    # both. Its passages are shown once.
+    hits, seen = [], set()
+    for row in db.execute(_nearest(vector, searchable, joined, limit * 2)).mappings():
+        values = dict(row)
+        source, external_id = values.pop("source"), values.pop("external_id")
+        key = (source, external_id or values["document_id"], values["position"])
+        if key not in seen:
+            seen.add(key)
+            hits.append(Hit(**values))
+    return hits[:limit]
 
 
 def _nearest(vector: list[float], searchable, joined, limit: int):
@@ -59,6 +67,8 @@ def _nearest(vector: list[float], searchable, joined, limit: int):
         select(
             Chunk.document_id,
             Document.filename,
+            Document.source,
+            Document.external_id,
             Chunk.page,
             Chunk.position,
             Chunk.text,

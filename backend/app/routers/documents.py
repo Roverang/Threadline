@@ -96,7 +96,8 @@ def _can_retry(document: Document) -> bool:
 
 def _can_manage(document: Document, membership: Membership) -> bool:
     """Whether the member may delete it and decide who reads it."""
-    if get_settings().demo_mode:
+    # An imported document is deleted and shared where it came from.
+    if get_settings().demo_mode or document.connection_id is not None:
         return False
     return membership.role != Role.MEMBER or document.uploaded_by == membership.user_id
 
@@ -112,6 +113,7 @@ def _out(document: Document, membership: Membership) -> DocumentOut:
         character_count=document.character_count,
         can_retry=_can_retry(document),
         visibility=document.visibility,
+        source=document.source,
         can_delete=_can_manage(document, membership),
         can_share=_can_manage(document, membership),
         created_at=document.created_at,
@@ -134,6 +136,8 @@ def _duplicate(db: Db, membership: Membership, content_hash: str) -> HTTPExcepti
         .where(
             Document.workspace_id == membership.workspace_id,
             Document.content_hash == content_hash,
+            # Imported copies come and go with their source, so they do not count.
+            Document.connection_id.is_(None),
             readable(membership.user_id),
         )
         .limit(1)
@@ -304,6 +308,7 @@ def retry_document(document_id: UUID, membership: CurrentMembership, db: Db) -> 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(document_id: UUID, membership: CurrentMembership, db: Db) -> None:
     document = _get(db, membership, document_id, lock=True)
+    _refuse_imported(document)
     if not _can_manage(document, membership):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only the uploader or a workspace admin can delete this."
@@ -321,8 +326,17 @@ def delete_document(document_id: UUID, membership: CurrentMembership, db: Db) ->
     db.commit()
 
 
+def _refuse_imported(document: Document) -> None:
+    if document.connection_id is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This document is imported. Change it in its source, or disconnect the source.",
+        )
+
+
 def _managed(db: Db, membership: Membership, document_id: UUID, *, lock: bool) -> Document:
     document = _get(db, membership, document_id, lock=lock)
+    _refuse_imported(document)
     if not _can_manage(document, membership):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only the uploader or a workspace admin can share this."

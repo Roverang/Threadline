@@ -14,7 +14,16 @@ from uuid import UUID
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Document, Invitation, Membership, Role, User, Workspace
+from app.models import (
+    Connection,
+    ConnectionStatus,
+    Document,
+    Invitation,
+    Membership,
+    Role,
+    User,
+    Workspace,
+)
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -59,7 +68,8 @@ def change_role(db: Session, actor: Membership, target: Membership, role: str) -
     target.role = role
 
 
-def remove(db: Session, actor: Membership, target: Membership) -> None:
+def remove(db: Session, actor: Membership, target: Membership) -> list[UUID]:
+    """Returns the ids of connections that are now to be purged."""
     leaving = actor.user_id == target.user_id
     if not leaving and not (
         actor.role == Role.OWNER or (actor.role == Role.ADMIN and target.role == Role.MEMBER)
@@ -81,4 +91,12 @@ def remove(db: Session, actor: Membership, target: Membership) -> None:
         .where(Document.workspace_id == target.workspace_id, Document.uploaded_by == target.user_id)
         .values(uploaded_by=None, updated_at=Document.updated_at)
     )
+    # Nothing their accounts imported stays, and it is hidden from this moment.
+    connections = db.scalars(
+        update(Connection)
+        .where(Connection.workspace_id == target.workspace_id, Connection.user_id == target.user_id)
+        .values(status=ConnectionStatus.DISCONNECTED, user_id=None)
+        .returning(Connection.id)
+    ).all()
     db.delete(target)
+    return list(connections)

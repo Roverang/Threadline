@@ -49,7 +49,9 @@ click-plugins==1.1.1.2
 click-repl==0.4.1
     # via celery
 cryptography==51.0.1
-    # via pypdf
+    # via
+    #   pypdf
+    #   threadline-backend (pyproject.toml)
 dnspython==2.9.2
     # via email-validator
 email-validator==2.4.0

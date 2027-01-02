@@ -6,15 +6,14 @@ has also claimed the document with a fresh run_id, and only the latest claim may
 """
 
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.db import exclusive as _exclusive
 from app.extraction import ExtractionError, extract
 from app.gemini import ProviderRejected
 from app.indexing import Superseded, hold, index
@@ -52,18 +51,6 @@ def process(db: Session, document_id: UUID) -> None:
             # Not dropped: if the other run dies, this delivery may be the one that finishes.
             raise RetryLater(1)
         _process(db, document_id)
-
-
-@contextmanager
-def _exclusive(db: Session, document_id: UUID) -> Iterator[bool]:
-    """Try to become the only run for a document.
-
-    PostgreSQL releases the lock when the connection closes, so a killed worker cannot keep it.
-    It belongs to a transaction, not a session, to be safe behind a connection pooler.
-    """
-    key = int.from_bytes(document_id.bytes[:8], signed=True)
-    with db.get_bind().connect() as connection, connection.begin():
-        yield connection.scalar(select(func.pg_try_advisory_xact_lock(key)))
 
 
 def _process(db: Session, document_id: UUID) -> None:

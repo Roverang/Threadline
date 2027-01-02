@@ -25,6 +25,45 @@ NewPassword = Annotated[str, Field(min_length=12, max_length=128)]
 Token = Annotated[str, Field(min_length=1, max_length=100)]
 
 
+class ProviderOut(BaseModel):
+    id: str
+    title: str
+
+
+class ConnectionOut(BaseModel):
+    id: UUID
+    provider: str
+    title: str
+    account: str
+    owner: str | None
+    mine: bool
+    status: str
+    syncing: bool
+    selected: int
+    last_synced_at: datetime | None
+    error: str | None
+    warning: str | None
+
+
+class ConnectorsOut(BaseModel):
+    providers: list[ProviderOut]  # those that can be connected
+    connections: list[ConnectionOut]
+
+
+class AuthorizeOut(BaseModel):
+    authorize_url: str
+
+
+class ResourceOut(BaseModel):
+    id: str
+    name: str
+    selected: bool
+
+
+class SelectionIn(BaseModel):
+    ids: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=200)
+
+
 class RegisterIn(BaseModel):
     email: Email
     name: Name
@@ -125,6 +164,7 @@ class DocumentOut(BaseModel):
     can_retry: bool
     can_delete: bool
     can_share: bool
+    source: str | None  # the connector it was imported by
     created_at: datetime
     updated_at: datetime
 

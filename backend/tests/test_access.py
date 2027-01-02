@@ -167,6 +167,8 @@ def test_outsiders_reach_nothing_of_the_workspace(people, secret, db):
         "{document_id}": secret,
         "{user_id}": ada.id,
         "{invitation_id}": ada.id,
+        "{connection_id}": ada.id,
+        "{provider}": "google_drive",
     }
     body = {
         "name": "x", "query": QUESTION, "question": QUESTION, "role": "member",

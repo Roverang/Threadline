@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -153,6 +154,7 @@ class Document(Base):
             "uploaded_by",
             name="uq_documents_workspace_content_uploader",
         ),
+        UniqueConstraint("connection_id", "external_id", name="uq_documents_connection_item"),
         # Lets chunks reference both columns, so a chunk cannot name the wrong workspace.
         UniqueConstraint("id", "workspace_id", name="uq_documents_id_workspace"),
         Index("ix_documents_workspace_created", "workspace_id", "created_at"),
@@ -181,6 +183,14 @@ class Document(Base):
     run_id: Mapped[UUID | None]
     # PDF pages are separated by form feeds, so page numbers can be recovered later.
     extracted_text: Mapped[str | None] = mapped_column(Text, deferred=True)
+    # Set on imported documents only. Who may read those comes from the source: see app.access.
+    connection_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE")
+    )
+    source: Mapped[str | None] = mapped_column(String(32))  # the connector's provider id
+    external_id: Mapped[str | None] = mapped_column(String(255))
+    external_version: Mapped[str | None] = mapped_column(String(255))
+    checked_at: Mapped[datetime | None]  # when a sync last fetched or confirmed the content
     character_count: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
@@ -189,6 +199,65 @@ class Document(Base):
     def storage_key(self) -> str:
         """Built only from server-generated ids, so uploads cannot influence the path."""
         return f"{self.workspace_id}/{self.id}"
+
+
+class ConnectionStatus(StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"  # the source no longer accepts the credentials
+    DISCONNECTED = "disconnected"  # waiting to be purged
+
+
+class Connection(Base):
+    """One member's authorization of one external source, for one workspace."""
+
+    __tablename__ = "connections"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", "provider"),
+        CheckConstraint("status IN ('active', 'revoked', 'disconnected')", name="status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    # Null once disconnected, so that the member can connect again before the purge is done.
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32))
+    account_id: Mapped[str] = mapped_column(String(255))
+    account_label: Mapped[str] = mapped_column(String(320))
+    # Encrypted: see app.crypto.
+    credentials: Mapped[str | None] = mapped_column(Text, deferred=True)
+    status: Mapped[str] = mapped_column(String(16), default=ConnectionStatus.ACTIVE)
+    # Ids of the folders, channels or pages to import. Nothing is imported until chosen.
+    selection: Mapped[list[str]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(String(300))  # shown to users
+    warning: Mapped[str | None] = mapped_column(String(300))  # shown to users
+    failures: Mapped[int] = mapped_column(default=0)
+    queued_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]  # the last run to end, successfully or not
+    # Set while a sync is under way, which may take several tasks.
+    cycle_started_at: Mapped[datetime | None]
+    last_synced_at: Mapped[datetime | None]
+    # When the source last said who may read what.
+    confirmed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class DocumentPrincipal(Base):
+    """Someone the source lets read an imported document.
+
+    'user:<id>', 'email:<address>', 'domain:<domain>' or 'anyone', meaning any workspace member.
+    """
+
+    __tablename__ = "document_principals"
+
+    document_id: Mapped[UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    principal: Mapped[str] = mapped_column(String(400), primary_key=True)
+    expires_at: Mapped[datetime | None]
 
 
 class DocumentGrant(Base):

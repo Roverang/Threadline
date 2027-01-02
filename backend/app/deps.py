@@ -24,7 +24,7 @@ def current_user(
     db: Db, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
 ) -> User:
     claims = read_access_token(credentials.credentials) if credentials else None
-    user = _signed_in_user(db, *claims) if claims else None
+    user = signed_in_user(db, *claims) if claims else None
     if user is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
@@ -37,7 +37,7 @@ def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-def _signed_in_user(db: Db, user_id: UUID, session_id: UUID | None) -> User | None:
+def signed_in_user(db: Db, user_id: UUID, session_id: UUID | None) -> User | None:
     if session_id is None:
         # Demonstration visitors share one account and have no session.
         if get_settings().demo_mode and user_id == demo.USER_ID:

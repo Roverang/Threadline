@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app import crypto
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
@@ -86,6 +88,23 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
 
+    # External sources: see app.connectors. A source is offered once its client id and secret
+    # are set. Their credentials are stored encrypted with these keys (comma separated, newest
+    # first), which must be kept outside the database and Git.
+    connector_encryption_keys: SecretStr | None = None
+    google_drive_client_id: str | None = None
+    google_drive_client_secret: SecretStr | None = None
+    slack_client_id: str | None = None
+    slack_client_secret: SecretStr | None = None
+    notion_client_id: str | None = None
+    notion_client_secret: SecretStr | None = None
+    connector_sync_minutes: int = Field(default=60, ge=5)
+    # Imported documents are hidden if the source has not confirmed who may read them for this
+    # long.
+    connector_max_staleness_hours: int = Field(default=24, ge=1)
+    connector_max_items: int = Field(default=2000, ge=1)  # documents per connection
+    slack_history_days: int = Field(default=90, ge=1, le=3650)
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg_driver(cls, value: str) -> str:
@@ -104,6 +123,23 @@ class Settings(BaseSettings):
     def google_settings_go_together(self) -> "Settings":
         if (self.google_client_id is None) != (self.google_client_secret is None):
             raise ValueError("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")
+        return self
+
+    @model_validator(mode="after")
+    def connectors_are_configured(self) -> "Settings":
+        configured = False
+        for name in ("google_drive", "slack", "notion"):
+            client, secret = (getattr(self, f"{name}_client_{part}") for part in ("id", "secret"))
+            if (client is None) != (secret is None):
+                prefix = name.upper()
+                raise ValueError(f"set both {prefix}_CLIENT_ID and _CLIENT_SECRET, or neither")
+            configured |= client is not None
+        if configured and self.connector_encryption_keys is None:
+            raise ValueError("set CONNECTOR_ENCRYPTION_KEYS to store connector credentials")
+        if self.connector_encryption_keys is not None:
+            crypto.cipher(self.connector_encryption_keys.get_secret_value())  # fail at startup
+        if self.connector_max_staleness_hours * 60 <= self.connector_sync_minutes:
+            raise ValueError("CONNECTOR_MAX_STALENESS_HOURS must exceed the sync interval")
         return self
 
     @model_validator(mode="after")

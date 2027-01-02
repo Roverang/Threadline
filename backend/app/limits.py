@@ -134,6 +134,10 @@ def for_invitation_preview(network: str) -> int:
     return get_limiter().hit(f"invitation-preview:{network}", {3600: 60})
 
 
+def for_connector(user_id: str) -> int:
+    return get_limiter().hit(f"connector:{user_id}", {3600: 60})
+
+
 def for_requests(subject: str) -> int:
     return get_limiter().hit(f"requests:{subject}", {60: get_settings().demo_requests_per_minute})
 

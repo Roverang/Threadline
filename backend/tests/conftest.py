@@ -28,6 +28,13 @@ os.environ |= {
     "GOOGLE_CLIENT_ID": "test-client",
     "GOOGLE_CLIENT_SECRET": "test-client-secret",
     "EMAIL_BACKEND": "memory",
+    "CONNECTOR_ENCRYPTION_KEYS": "dGVzdC1rZXktdGVzdC1rZXktdGVzdC1rZXktdGVzdC0=",
+    "GOOGLE_DRIVE_CLIENT_ID": "drive-client",
+    "GOOGLE_DRIVE_CLIENT_SECRET": "drive-secret",
+    "SLACK_CLIENT_ID": "slack-client",
+    "SLACK_CLIENT_SECRET": "slack-secret",
+    "NOTION_CLIENT_ID": "notion-client",
+    "NOTION_CLIENT_SECRET": "notion-secret",
 }
 
 import re

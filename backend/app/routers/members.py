@@ -18,6 +18,7 @@ from app.schemas import (
     WorkspaceOut,
 )
 from app.security import hash_secret, new_secret
+from app.worker import enqueue_sync
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["members"])
 # The people using these are not members of the workspace yet.
@@ -59,13 +60,13 @@ def list_members(membership: CurrentMembership, db: Db) -> list[MemberOut]:
     return [_member_out(user, role) for user, role in rows]
 
 
-def _change(db: Db, membership: Membership, user_id: UUID, change) -> Membership:
+def _change(db: Db, membership: Membership, user_id: UUID, change) -> tuple[Membership, list]:
     actor = _locked(db, membership)
     target = members.find(db, actor.workspace_id, user_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     try:
-        change(db, actor, target)
+        purge = change(db, actor, target) or []
     except members.Forbidden:
         raise _FORBIDDEN from None
     except members.LastOwner:
@@ -74,7 +75,7 @@ def _change(db: Db, membership: Membership, user_id: UUID, change) -> Membership
             "A workspace needs an owner. Make someone else an owner first.",
         ) from None
     db.commit()
-    return target
+    return target, purge
 
 
 @router.patch("/members/{user_id}")
@@ -82,14 +83,16 @@ def change_member(user_id: UUID, body: RoleIn, membership: CurrentMembership, db
     def change(db, actor, target):
         members.change_role(db, actor, target, body.role)
 
-    target = _change(db, membership, user_id, change)
+    target, _ = _change(db, membership, user_id, change)
     return _member_out(db.get_one(User, user_id), target.role)
 
 
 @router.delete("/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_member(user_id: UUID, membership: CurrentMembership, db: Db) -> None:
     """Removes a member, or with one's own id leaves the workspace."""
-    _change(db, membership, user_id, members.remove)
+    _, purge = _change(db, membership, user_id, members.remove)
+    for connection_id in purge:
+        enqueue_sync(connection_id)  # if this fails, the schedule picks it up
 
 
 @router.get("/invitations")
