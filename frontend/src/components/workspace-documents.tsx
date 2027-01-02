@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Ask } from "@/components/ask";
+import { Connectors } from "@/components/connectors";
 import { Documents } from "@/components/documents";
 import { Members } from "@/components/members";
 import { PageShell } from "@/components/page-shell";
@@ -34,6 +35,7 @@ function Workspace({ id, user }: { id: string; user: User }) {
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("ask");
+  const [imports, setImports] = useState(0);
   const path = `/workspaces/${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -82,7 +84,8 @@ function Workspace({ id, user }: { id: string; user: User }) {
           <div hidden={mode !== "search"}>
             <Search path={`${path}/search`} />
           </div>
-          <Documents path={`${path}/documents`} />
+          <Documents path={`${path}/documents`} refresh={imports} />
+          {!demo && <Connectors path={path} onSynced={() => setImports((count) => count + 1)} />}
           {!demo && <Members path={path} user={user} />}
         </>
       )}

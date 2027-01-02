@@ -15,12 +15,18 @@ type Document = {
   can_delete: boolean;
   visibility: "workspace" | "restricted";
   can_share: boolean;
+  source: string | null;
 };
 
 type DocumentPage = { items: Document[]; total: number; max_upload_bytes: number };
 
 const PAGE_SIZE = 25;
 const POLL_MS = 2000;
+const SOURCES: Record<string, string> = {
+  google_drive: "Google Drive",
+  slack: "Slack",
+  notion: "Notion",
+};
 const STATUS = { queued: "Waiting", processing: "Processing…", ready: "Ready", failed: "Failed" };
 
 export function formatBytes(bytes: number): string {
@@ -29,7 +35,7 @@ export function formatBytes(bytes: number): string {
   return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} ${unit}`;
 }
 
-export function Documents({ path }: { path: string }) {
+export function Documents({ path, refresh = 0 }: { path: string; refresh?: number }) {
   const demo = useDemo();
   const [page, setPage] = useState(0);
   const [version, setVersion] = useState(0);
@@ -68,7 +74,7 @@ export function Documents({ path }: { path: string }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [path, page, version]);
+  }, [path, page, version, refresh]);
 
   async function act(document: Document, init: RequestInit, suffix = "") {
     setActionError(null);
@@ -131,7 +137,11 @@ export function Documents({ path }: { path: string }) {
                       {STATUS[document.status]}
                     </span>
                     {document.error && <> · {document.error}</>}
-                    {document.visibility === "restricted" && <> · Restricted</>}
+                    {document.source ? (
+                      <> · From {SOURCES[document.source] ?? document.source}</>
+                    ) : (
+                      document.visibility === "restricted" && <> · Restricted</>
+                    )}
                   </p>
                 </div>
                 {document.can_retry && (
